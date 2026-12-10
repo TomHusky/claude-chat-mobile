@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  允许明文 http：调试时用 -PdevUrl=http://电脑IP:5173/ 加载电脑上的页面，
+  以及之后直连电脑上插件的局域网服务（ws://）都需要它。
+  打包进 APK 的页面走 https://appassets.androidplatform.net，不受影响。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

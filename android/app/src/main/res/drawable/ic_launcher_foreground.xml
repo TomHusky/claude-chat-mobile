@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 插件图标（media/icon.svg）的放射线，缩放到自适应图标 66dp 安全区内 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="2.4"
+        android:scaleY="2.4"
+        android:translateX="25.2"
+        android:translateY="25.2">
+        <path
+            android:pathData="M16.00,12.00 L23.00,12.00"
+            android:strokeColor="#e74c3c"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.2" />
+        <path
+            android:pathData="M15.46,14.00 L21.53,17.50"
+            android:strokeColor="#e67e22"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.2" />
+        <path
+            android:pathData="M14.00,15.46 L17.50,21.53"
+            android:strokeColor="#f1c40f"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.2" />
+        <path
+            android:pathData="M12.00,16.00 L12.00,23.00"
+            android:strokeColor="#2ecc71"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.2" />
+        <path
+            android:pathData="M10.00,15.46 L6.50,21.53"
+            android:strokeColor="#27ae60"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.2" />
+        <path
+            android:pathData="M8.54,14.00 L2.47,17.50"
+            android:strokeColor="#1abc9c"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.2" />
+        <path
+            android:pathData="M8.00,12.00 L1.00,12.00"
+            android:strokeColor="#00bcd4"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.2" />
+        <path
+            android:pathData="M8.54,10.00 L2.47,6.50"
+            android:strokeColor="#3498db"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.2" />
+        <path
+            android:pathData="M10.00,8.54 L6.50,2.47"
+            android:strokeColor="#5b6cf0"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.2" />
+        <path
+            android:pathData="M12.00,8.00 L12.00,1.00"
+            android:strokeColor="#8e44ad"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.2" />
+        <path
+            android:pathData="M14.00,8.54 L17.50,2.47"
+            android:strokeColor="#c0399b"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.2" />
+        <path
+            android:pathData="M15.46,10.00 L21.53,6.50"
+            android:strokeColor="#e84393"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.2" />
+    </group>
+</vector>

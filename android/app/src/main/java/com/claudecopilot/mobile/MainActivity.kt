@@ -1,0 +1,146 @@
+package com.claudecopilot.mobile
+
+import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.WebViewAssetLoader
+
+/**
+ * 整个 APP 就是一个全屏 WebView，加载 web/index.html。
+ *
+ * - 页面通过 WebViewAssetLoader 以 https://appassets.androidplatform.net/assets/ 提供，
+ *   而不是 file://，这样 localStorage、fetch 等和在浏览器里表现一致。
+ * - 系统栏、刘海、软键盘占用的区域用 padding 让出来，输入框不会被键盘挡住。
+ * - 返回键先在页面内后退（会话列表 ← 对话 ← 授权），退到头才退出 APP。
+ */
+class MainActivity : ComponentActivity() {
+
+    private lateinit var webView: WebView
+
+    private val startUrl: String
+        get() = BuildConfig.DEV_URL.ifEmpty { "https://$ASSET_HOST/assets/index.html" }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // targetSdk 35 起系统强制全面屏绘制，这里显式开启并把系统栏图标设为浅色
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
+
+        val assetLoader = WebViewAssetLoader.Builder()
+            .setDomain(ASSET_HOST)
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+
+        webView = WebView(this).apply {
+            setBackgroundColor(BG)
+            overScrollMode = WebView.OVER_SCROLL_NEVER
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView,
+                    request: WebResourceRequest,
+                ): WebResourceResponse? = assetLoader.shouldInterceptRequest(request.url)
+
+                override fun shouldOverrideUrlLoading(
+                    view: WebView,
+                    request: WebResourceRequest,
+                ): Boolean {
+                    val url = request.url
+                    val origin = "${url.scheme}://${url.authority}"
+                    // 自己的页面（打包的或 devUrl 指向的）留在 WebView 里，其余外链交给浏览器
+                    if (url.host == ASSET_HOST || startUrl.startsWith(origin)) return false
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, url))
+                    } catch (_: ActivityNotFoundException) {
+                        // 没有能打开的应用就忽略
+                    }
+                    return true
+                }
+            }
+        }
+
+        // WebView 本身不认 padding，所以套一层容器，由容器让出系统栏和键盘的位置
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(BG)
+            addView(
+                webView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
+        setContentView(root)
+
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime(),
+            )
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (webView.canGoBack()) {
+                        webView.goBack()
+                    } else {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+            },
+        )
+
+        if (savedInstanceState == null || webView.restoreState(savedInstanceState) == null) {
+            webView.loadUrl(startUrl)
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        webView.saveState(outState)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        webView.onResume()
+    }
+
+    override fun onPause() {
+        webView.onPause()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        (webView.parent as? FrameLayout)?.removeView(webView)
+        webView.destroy()
+        super.onDestroy()
+    }
+
+    private companion object {
+        const val ASSET_HOST = WebViewAssetLoader.DEFAULT_DOMAIN
+        val BG = Color.parseColor("#111214")
+    }
+}

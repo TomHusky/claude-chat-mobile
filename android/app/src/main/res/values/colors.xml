@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 与页面背景色一致，启动和加载过程中不会闪白 -->
+    <color name="bg">#111214</color>
+</resources>
