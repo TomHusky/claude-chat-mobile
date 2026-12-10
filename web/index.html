@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#121314">
+<meta name="theme-color" content="#111214">
 <title>ClaudeCopilot 移动端</title>
 <style>
 :root{
   --bg:#111214; --surface:#1a1b1e; --raised:#1f2024; --bubble:#2a2c31; --line:#2a2b2f; --line-2:#33353a; --line-3:#3a3c41; --divider:#222326;
   --text:#e8e9eb; --text-2:#c9cbcf; --muted:#9a9ca1; --muted-2:#a8aab0;
   --accent:#2f6fe0; --accent-soft:#16263f; --accent-text:#7fb0ff;
-  --warn:#f0b44c; --warn-bg:#3a2d12; --warn-card:#1f1b14; --warn-line:#4a3a1c;
+  --warn:#f0b44c; --warn-bg:#3a2d12;
   --ok:#6fcf97; --ok-bg:#163326; --bad:#f08a8a; --bad-bg:#3a1d1d; --ok-dot:#3fb27f;
-  --code-bg:#0e0f10;
+  --code-bg:#0c0d0e;
   --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,"SF Mono",Menlo,monospace;
   --safe-b:env(safe-area-inset-bottom,0px);
 }
@@ -22,35 +22,48 @@ html,body{margin:0;height:100%;background:#0a0a0b}
 body{color:var(--text);font-family:Inter,-apple-system,"PingFang SC","Hiragino Sans GB",system-ui,sans-serif;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 a{color:inherit;text-decoration:none}
 button{font:inherit;color:inherit;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
 .app{position:relative;max-width:430px;height:100dvh;margin:0 auto;background:var(--bg);overflow:hidden}
 @media (min-width:600px){.app{height:min(880px,calc(100dvh - 48px));margin-top:24px;border-radius:28px;border:1px solid var(--line)}}
 .screen{position:absolute;inset:0;display:none;flex-direction:column}
 .screen.on{display:flex}
 .icon-btn{width:44px;height:44px;border-radius:12px;border:0;background:transparent;color:var(--text-2);display:flex;align-items:center;justify-content:center;flex-shrink:0}
-.icon-btn.boxed{border:1px solid var(--line);background:var(--surface)}
 .bar{padding:8px 8px 8px 4px;display:flex;align-items:center;gap:2px;border-bottom:1px solid var(--divider);background:var(--bg)}
 .bar .grow{text-align:center}
 .bar h1{margin:0;font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sub{font-size:12px;color:var(--muted);margin-top:2px}
 .grow{flex:1;min-width:0}
 .ellipsis{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mono{font-family:var(--mono)}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:12px}
-.btn{height:50px;border-radius:14px;border:1px solid var(--line-3);background:transparent;font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px}
+.btn{height:50px;border-radius:14px;border:1px solid var(--line-3);background:transparent;font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px;width:100%}
 .btn.primary{border:0;background:var(--accent);color:#fff}
-.btn.danger{color:var(--bad)}
 .row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 pre{margin:0;font-family:var(--mono);font-size:12px;line-height:1.6;background:var(--code-bg);overflow-x:auto}
-.add{color:var(--ok)}.del{color:var(--bad)}.ctx{color:#8c8f95}
 .scroll{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.logo{width:40px;height:40px;border-radius:12px;background:var(--surface);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.banner{padding:8px 16px;font-size:12px;text-align:center;background:var(--warn-bg);color:var(--warn)}
+.toast{position:absolute;left:16px;right:16px;bottom:calc(96px + var(--safe-b));z-index:30;padding:12px 14px;border-radius:12px;background:#2b2d33;color:var(--text);font-size:14px;line-height:1.5;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.toast.err{background:#3a1f22;color:#ffd0d0}
+.empty{padding:48px 24px;text-align:center;color:var(--muted);font-size:14px;line-height:1.7}
+
+/* 连接 */
+.connect{padding:56px 24px 24px;display:flex;flex-direction:column;gap:20px}
+.connect h1{margin:8px 0 0;font-size:24px;font-weight:700;letter-spacing:-.02em}
+.connect p{margin:0;color:var(--muted);font-size:14px;line-height:1.6}
+.field{display:flex;flex-direction:column;gap:8px}
+.field label{font-size:13px;color:var(--muted-2)}
+.field input{height:50px;border-radius:14px;border:1px solid var(--line-2);background:var(--surface);color:var(--text);font:inherit;font-size:16px;padding:0 14px;outline:none}
+.field input:focus{border-color:var(--accent)}
+.err-line{min-height:20px;font-size:13px;color:var(--bad);line-height:1.5}
+.guide{margin:0;padding:14px 16px 14px 34px;background:var(--surface);border-radius:14px;font-size:13px;line-height:1.8;color:var(--muted-2)}
 
 /* 会话列表 */
-.home-head{padding:16px 8px 8px 20px;display:flex;align-items:center;gap:12px}
-.logo{width:40px;height:40px;border-radius:12px;background:var(--surface);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.home-head{padding:16px 4px 6px 20px;display:flex;align-items:center;gap:8px}
 .home-head h1{margin:0;font-size:20px;font-weight:700;letter-spacing:-.02em}
+.proj-btn{border:0;background:transparent;text-align:left;padding:4px 0;display:flex;flex-direction:column;align-items:stretch;min-height:44px;justify-content:center}
 .conn{display:flex;align-items:center;gap:6px}
-.dot{width:6px;height:6px;border-radius:50%;background:var(--ok-dot);display:inline-block}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--ok-dot);display:inline-block;flex-shrink:0}
+.dot.off{background:var(--warn)}
 .usage{margin:8px 16px 4px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .u{padding:12px 14px;background:var(--surface);border-radius:14px;display:flex;flex-direction:column;gap:8px}
 .u-top{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;color:var(--muted)}
@@ -61,424 +74,186 @@ pre{margin:0;font-family:var(--mono);font-size:12px;line-height:1.6;background:v
 .group{padding:20px 20px 6px;font-size:12px;font-weight:500;color:var(--muted)}
 .list{list-style:none;margin:0 16px;padding:0;background:var(--surface);border-radius:14px;overflow:hidden}
 .list li+li .sess{border-top:1px solid var(--line)}
-.sess{display:flex;gap:10px;align-items:flex-start;padding:13px 14px 13px 12px;min-height:64px}
+.sess{display:flex;gap:10px;align-items:center;padding:12px 14px 12px 12px;min-height:56px}
 .sess:active{background:#232428}
-.st{width:8px;height:8px;border-radius:50%;margin-top:7px;flex-shrink:0}
-.st-wait{background:var(--warn);box-shadow:0 0 0 3px rgba(240,180,76,.18)}
-.st-run{background:var(--accent-text);animation:pulse 1.6s ease-in-out infinite}
+.st{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.st-waiting{background:var(--warn);box-shadow:0 0 0 3px rgba(240,180,76,.18)}
+.st-running{background:var(--accent-text);animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{50%{box-shadow:0 0 0 4px rgba(127,176,255,.2)}}
 .sess .t{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .sess .name{font-size:15px;font-weight:500;line-height:22px}
 .sess .when{font-size:12px;color:var(--muted);flex-shrink:0}
 .sess .desc{display:block;font-size:13px;color:var(--muted);margin-top:2px}
-.tag-warn,.tag-run{padding:2px 8px;border-radius:10px;font-size:11px!important;font-weight:500}
-.tag-warn{background:var(--warn-bg);color:var(--warn)!important}
-.tag-run{background:var(--accent-soft);color:var(--accent-text)!important}
+.tag{padding:2px 8px;border-radius:10px;font-size:11px!important;font-weight:500}
+.tag-waiting{background:var(--warn-bg);color:var(--warn)!important}
+.tag-running{background:var(--accent-soft);color:var(--accent-text)!important}
 
 /* 对话 */
 .msgs{padding:20px 16px 12px;display:flex;flex-direction:column;gap:16px}
-.me{align-self:flex-end;max-width:80%;background:var(--bubble);color:var(--text);padding:9px 14px;border-radius:20px 20px 6px 20px;font-size:15px;line-height:1.55}
-.think{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
-.tool-h{padding:10px 12px;display:flex;align-items:center;gap:10px;font-size:13px}
-.tool-h b{font-weight:600}
-.tool-h .path{font-family:var(--mono);font-size:12px;color:var(--accent-text)}
-.reply{font-size:15px;line-height:1.6;color:#e1e2e5}
-.reply code{font-family:var(--mono);font-size:13px;background:var(--bubble);border-radius:5px;padding:1px 5px;white-space:nowrap}
-.turn{display:flex;flex-direction:column;gap:10px}
-.steps summary{list-style:none;display:flex;align-items:center;gap:6px;min-height:32px;padding:0 10px 0 8px;margin-left:-2px;border-radius:16px;background:transparent;font-size:13px;color:var(--muted);cursor:pointer;width:max-content;max-width:100%}
+.me{align-self:flex-end;max-width:80%;background:var(--bubble);color:var(--text);padding:9px 14px;border-radius:20px 20px 6px 20px;font-size:15px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
+.me.pending{opacity:.6}
+.divider{align-self:center;font-size:12px;color:var(--muted);padding:2px 10px;border-radius:10px;background:var(--surface)}
+.older{align-self:center;font-size:12px;color:var(--muted)}
+.turn{display:flex;flex-direction:column;gap:10px;min-width:0}
+.steps summary{list-style:none;display:flex;align-items:center;gap:6px;min-height:32px;padding:0 10px 0 8px;margin-left:-2px;border-radius:16px;font-size:13px;color:var(--muted);cursor:pointer;width:max-content;max-width:100%}
 .steps summary:active{background:var(--surface)}
 .steps summary::-webkit-details-marker{display:none}
-.steps .chev{transition:transform .15s;color:var(--muted)}
+.steps summary .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.steps .chev{transition:transform .15s;color:var(--muted);flex-shrink:0}
 .steps[open] .chev{transform:rotate(90deg)}
-.steps-body{margin:6px 0 4px 9px;padding-left:14px;border-left:1px solid var(--line-2);display:flex;flex-direction:column;gap:8px}
-.ok-ic{width:16px;height:16px;border-radius:50%;background:var(--ok-bg);color:var(--ok);display:flex;align-items:center;justify-content:center}
-.spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line-3);border-top-color:var(--accent-text);animation:spin .8s linear infinite}
+.steps-body{margin:6px 0 4px 9px;padding-left:14px;border-left:1px solid var(--line-2);display:flex;flex-direction:column;gap:8px;min-width:0}
+.ok-ic,.no-ic{width:16px;height:16px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.ok-ic{background:var(--ok-bg);color:var(--ok)}
+.no-ic{background:var(--bad-bg);color:var(--bad)}
+.spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line-3);border-top-color:var(--accent-text);animation:spin .8s linear infinite;flex-shrink:0}
 @keyframes spin{to{transform:rotate(360deg)}}
+.step{font-size:13px;color:var(--muted-2);min-width:0}
+.step-think{color:var(--muted);line-height:1.6;white-space:pre-wrap;word-break:break-word;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.step-text{color:var(--text-2);line-height:1.6}
+.step-text p{margin:0}
+.tool{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.tool-h{padding:9px 12px;display:flex;align-items:center;gap:8px;font-size:13px;min-width:0}
+.tool-h b{font-weight:600;color:var(--text);flex-shrink:0}
+.tool-h .arg{font-family:var(--mono);font-size:12px;color:var(--accent-text)}
+.tool.err .tool-h b{color:var(--bad)}
+.tool pre{padding:8px 12px;border-top:1px solid var(--line);max-height:180px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:#b9bbc0}
+.reply{font-size:15px;line-height:1.65;color:#e1e2e5;word-break:break-word;min-width:0}
+.reply p{margin:0 0 10px}.reply p:last-child{margin-bottom:0}
+.reply h4{margin:14px 0 6px;font-size:15px;font-weight:600}
+.reply ul,.reply ol{margin:0 0 10px;padding-left:22px}
+.reply li{margin:2px 0}
+.reply code,.step-text code{font-family:var(--mono);font-size:13px;background:var(--bubble);border-radius:5px;padding:1px 5px;word-break:break-all}
+.reply pre{margin:0 0 10px;padding:10px 12px;border-radius:10px;border:1px solid var(--line)}
+.reply pre code{background:none;padding:0;font-size:12px;word-break:normal}
+.reply a{color:var(--accent-text);text-decoration:underline}
+.reply blockquote{margin:0 0 10px;padding-left:12px;border-left:2px solid var(--line-3);color:var(--muted-2)}
+.err-note{font-size:13px;color:var(--bad);line-height:1.5}
+.stop-note{font-size:12px;color:var(--muted)}
 .caret{display:inline-block;width:8px;height:16px;background:var(--accent);vertical-align:-2px;margin-left:2px;border-radius:2px;animation:blink 1s steps(2) infinite}
 @keyframes blink{50%{opacity:0}}
 .composer{margin:0 10px calc(10px + var(--safe-b));background:var(--surface);border:1px solid var(--line-2);border-radius:22px;padding:10px 8px 8px;display:flex;flex-direction:column;gap:6px}
-.composer textarea{background:transparent;border:0;outline:none;resize:none;color:var(--text);font:inherit;font-size:16px;line-height:1.45;padding:2px 8px;max-height:120px}
+.composer textarea{background:transparent;border:0;outline:none;resize:none;color:var(--text);font:inherit;font-size:16px;line-height:1.45;padding:2px 8px;max-height:140px}
 .composer textarea::placeholder{color:#6f7279}
-.chip{height:30px;padding:0 10px;border-radius:15px;border:0;background:var(--bubble);color:var(--text-2);font-size:13px}
-.send{width:34px;height:34px;border-radius:50%;border:0;background:var(--text);display:flex;align-items:center;justify-content:center}
+.chip{height:30px;padding:0 10px;border-radius:15px;border:0;background:var(--bubble);color:var(--text-2);font-size:13px;display:flex;align-items:center;gap:4px;max-width:150px}
+.chip span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.send{width:34px;height:34px;border-radius:50%;border:0;background:var(--text);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.queued{padding:0 8px;font-size:12px;color:var(--muted)}
 
-/* 授权 */
-.dim{opacity:.45}
-.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--raised);border-top:1px solid var(--line-2);border-radius:24px 24px 0 0;padding:10px 20px calc(20px + var(--safe-b));display:flex;flex-direction:column;gap:14px;box-shadow:0 -12px 40px rgba(0,0,0,.45)}
-.grab{width:40px;height:4px;border-radius:2px;background:var(--line-3);align-self:center}
-.badge{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+/* 底部弹层 */
+.backdrop{position:absolute;inset:0;background:rgba(0,0,0,.5);z-index:10}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:11;max-height:88%;overflow-y:auto;background:var(--raised);border-top:1px solid var(--line-2);border-radius:24px 24px 0 0;padding:10px 20px calc(20px + var(--safe-b));display:flex;flex-direction:column;gap:14px;box-shadow:0 -12px 40px rgba(0,0,0,.45)}
+.grab{width:40px;height:4px;border-radius:2px;background:var(--line-3);align-self:center;flex-shrink:0}
 .sheet h2{margin:0;font-size:17px;font-weight:600}
-.kv{display:flex;gap:10px;font-size:13px;line-height:20px}
+.badge{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex-shrink:0;background:var(--warn-bg);color:var(--warn)}
+.ask-pre{padding:12px 14px;border:1px solid var(--line);border-radius:12px;font-size:13px;color:#e1e2e5;white-space:pre-wrap;overflow-wrap:break-word;max-height:240px;overflow:auto;flex-shrink:0}
+.kv{display:flex;gap:10px;font-size:13px;line-height:20px;min-width:0}
 .kv span:first-child{width:40px;color:var(--muted);flex-shrink:0}
-.backdrop{position:absolute;inset:0;background:rgba(0,0,0,.5)}
-.model-sheet{max-height:85%;overflow-y:auto}
-.opts{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.kv span:last-child{color:var(--text-2);min-width:0;overflow-wrap:anywhere}
+.link-btn{min-height:44px;border-radius:12px;border:0;background:transparent;color:var(--muted-2);font-size:14px;flex-shrink:0}
+.opts{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:14px;overflow:hidden;flex-shrink:0}
 .opt-row{display:flex;align-items:center;border-top:1px solid var(--line)}
 .opt-row:first-child{border-top:0}
-.opt{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:0 14px;min-height:60px;border:0;background:transparent;text-align:left}
+.opt{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:10px 14px;min-height:60px;border:0;background:transparent;text-align:left}
 .opt .nm{font-size:15px;font-weight:500}
-.opt .ds{font-size:12px;color:var(--muted);margin-top:2px}
+.opt .ds{font-size:12px;color:var(--muted);margin-top:2px;line-height:1.5}
 .opt[aria-checked="true"] .nm{font-weight:600}
+.opt.danger .nm{color:var(--bad)}
 .check{width:20px;flex-shrink:0;color:var(--accent-text);display:flex}
 .ver-btn{flex-shrink:0;display:flex;align-items:center;gap:2px;height:44px;margin-right:8px;padding:0 6px 0 10px;border:0;border-radius:10px;background:transparent;color:var(--muted-2);font-size:13px}
-.link-btn{height:44px;border-radius:12px;border:0;background:transparent;color:var(--muted-2);font-size:14px}
-
+.q-title{font-size:15px;line-height:1.6}
+.q-input{height:46px;border-radius:12px;border:1px solid var(--line-2);background:var(--surface);color:var(--text);font:inherit;font-size:15px;padding:0 12px;outline:none;width:100%;flex-shrink:0}
 </style>
 </head>
 <body>
 <div class="app">
 
-<!-- ========== 会话列表 ========== -->
-<section class="screen on" id="home" aria-label="会话列表">
-  <header class="home-head">
-    <div class="logo"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g stroke-width="2.2" stroke-linecap="round"><line x1="16" y1="12" x2="23" y2="12" stroke="#e74c3c"/><line x1="15.46" y1="14" x2="21.53" y2="17.5" stroke="#e67e22"/><line x1="14" y1="15.46" x2="17.5" y2="21.53" stroke="#f1c40f"/><line x1="12" y1="16" x2="12" y2="23" stroke="#2ecc71"/><line x1="10" y1="15.46" x2="6.5" y2="21.53" stroke="#27ae60"/><line x1="8.54" y1="14" x2="2.47" y2="17.5" stroke="#1abc9c"/><line x1="8" y1="12" x2="1" y2="12" stroke="#00bcd4"/><line x1="8.54" y1="10" x2="2.47" y2="6.5" stroke="#3498db"/><line x1="10" y1="8.54" x2="6.5" y2="2.47" stroke="#5b6cf0"/><line x1="12" y1="8" x2="12" y2="1" stroke="#8e44ad"/><line x1="14" y1="8.54" x2="17.5" y2="2.47" stroke="#c0399b"/><line x1="15.46" y1="10" x2="21.53" y2="6.5" stroke="#e84393"/></g></svg></div>
-    <div class="grow">
-      <h1>ClaudeCopilot</h1>
-      <div class="sub conn"><span class="dot"></span>MacBook Pro 已连接</div>
+<!-- 连接电脑 -->
+<section class="screen" id="connect" aria-label="连接电脑">
+  <div class="scroll"><form class="connect" id="connect-form">
+    <div class="logo" style="width:52px;height:52px;border-radius:16px" id="logo-big"></div>
+    <div>
+      <h1>连接远端</h1>
+      <p style="margin-top:6px">用 SSH 登录运行 Claude Code 的电脑或服务器，在手机上直接使用 claude。</p>
     </div>
-    <button class="icon-btn" aria-label="搜索会话"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
-    <a class="icon-btn" href="#chat" aria-label="新建会话"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></a>
-  </header>
-
-  <div class="scroll">
-    <div class="usage">
-      <div class="u"><div class="u-top"><span>5 小时额度</span><b>42%</b></div><div class="track"><div class="fill" style="width:42%"></div></div><div class="u-foot">14:20 重置</div></div>
-      <div class="u"><div class="u-top"><span>本周额度</span><b>18%</b></div><div class="track"><div class="fill" style="width:18%;background:#6b6e75"></div></div><div class="u-foot">周一 09:00 重置</div></div>
+    <div class="field">
+      <label for="f-host">主机</label>
+      <input id="f-host" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="IP 或域名，例如 192.168.1.10">
     </div>
-
-    <div class="group">置顶</div>
-    <ul class="list">
-      <li><a class="sess" href="#approve"><span class="st st-wait"></span><span class="grow"><span class="t"><span class="name ellipsis">远端 SSH 一键授权</span><span class="when tag-warn" id="home-wait-tag">等你授权</span></span><span class="desc ellipsis" id="home-wait-desc">请求运行 Bash：npm run package</span></span></a></li>
-    </ul>
-
-    <div class="group">最近</div>
-    <ul class="list">
-      <li><a class="sess" href="#chat"><span class="st st-run"></span><span class="grow"><span class="t"><span class="name ellipsis">设计移动端页面</span><span class="when tag-run">回复中</span></span><span class="desc ellipsis">正在编辑 media/main.css</span></span></a></li>
-      <li><a class="sess" href="#chat"><span class="st "></span><span class="grow"><span class="t"><span class="name ellipsis">拉取 claude-chat 最新代码</span><span class="when ">09:02</span></span><span class="desc ellipsis">已快进到 0.1.399，工作区干净</span></span></a></li>
-      <li><a class="sess" href="#chat"><span class="st "></span><span class="grow"><span class="t"><span class="name ellipsis">切换权限模式失败时回滚</span><span class="when ">昨天</span></span><span class="desc ellipsis">10 项断言全过</span></span></a></li>
-      <li><a class="sess" href="#chat"><span class="st "></span><span class="grow"><span class="t"><span class="name ellipsis">升级 Agent SDK 至 0.3.280</span><span class="when ">12月8日</span></span><span class="desc ellipsis">tsc 零错误，真实一轮正常</span></span></a></li>
-    </ul>
-  </div>
+    <div class="row2" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr)">
+      <div class="field">
+        <label for="f-user">用户名</label>
+        <input id="f-user" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="登录账号">
+      </div>
+      <div class="field">
+        <label for="f-port">端口</label>
+        <input id="f-port" inputmode="numeric" value="22">
+      </div>
+    </div>
+    <div class="field">
+      <label for="f-pass">密码</label>
+      <input id="f-pass" type="password" autocomplete="current-password" placeholder="SSH 登录密码（用私钥时填私钥口令）">
+    </div>
+    <button type="button" class="link-btn" id="toggle-key" style="align-self:flex-start;padding:0">使用私钥登录</button>
+    <div class="field" id="key-box" hidden>
+      <label for="f-key">私钥</label>
+      <textarea id="f-key" rows="4" spellcheck="false" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" style="border-radius:14px;border:1px solid var(--line-2);background:var(--surface);color:var(--text);font:12px/1.5 var(--mono);padding:10px 12px;outline:none;resize:vertical"></textarea>
+    </div>
+    <div class="field">
+      <label for="f-claude">claude 路径（可选）</label>
+      <input id="f-claude" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="默认 claude；找不到时填完整路径">
+    </div>
+    <div class="err-line" id="connect-err" role="alert"></div>
+    <button class="btn primary" id="connect-btn" type="submit">连接</button>
+    <p style="font-size:12px">密码保存在本机 APP 里，用于断线自动重连；断开连接时清除。</p>
+  </form></div>
 </section>
 
-<!-- ========== 对话 ========== -->
+<!-- 会话列表 -->
+<section class="screen" id="home" aria-label="会话列表">
+  <header class="home-head">
+    <button class="grow proj-btn" id="project-btn" aria-label="切换项目">
+      <span style="display:flex;align-items:center;gap:4px;min-width:0"><h1 class="ellipsis" id="home-project">ClaudeCopilot</h1><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0;color:var(--muted)"><path d="m6 9 6 6 6-6"/></svg></span>
+      <span class="sub ellipsis" id="home-path" style="display:block"></span>
+    </button>
+    <button class="icon-btn" id="refresh-btn" aria-label="刷新"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg></button>
+    <button class="icon-btn" id="disconnect-btn" aria-label="断开连接"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></button>
+    <a class="icon-btn" href="#chat/new" aria-label="新建会话"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></a>
+  </header>
+  <div class="sub conn" style="padding:0 20px 4px"><span class="dot" id="conn-dot"></span><span class="ellipsis" id="conn-text">正在连接…</span></div>
+  <div class="scroll" id="home-body"></div>
+</section>
+
+<!-- 对话 -->
 <section class="screen" id="chat" aria-label="对话">
   <header class="bar">
     <a class="icon-btn" href="#home" aria-label="返回会话列表"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
-    <div class="grow"><h1>设计移动端页面</h1><div class="sub"><span id="model-name">Opus 5.5</span> · 上下文 31%</div></div>
-    <button class="icon-btn" aria-label="更多操作"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
-  </header>
-
-  <main class="scroll"><div class="msgs" id="msgs">
-    <!-- 已完成的一轮：过程默认折叠，只露出结果 -->
-    <div class="me">给插件做一个移动端页面，能在手机上看会话、批准授权。</div>
-    <div class="turn">
-      <details class="steps">
-        <summary><span class="ok-ic"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span><span class="grow">已执行 3 步 · 用时 18s</span><svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></summary>
-        <div class="steps-body">
-          <div class="think"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Thinking · 6s</span></div>
-          <div class="card tool-h">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9a9ca1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>
-            <b>Read</b><span class="path grow ellipsis">media/main.css</span><span style="font-size:12px;color:var(--muted)">1954 行</span>
-          </div>
-          <div class="card" style="overflow:hidden">
-            <div class="tool-h" style="border-bottom:1px solid var(--line)">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9a9ca1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
-              <b>Edit</b><span class="path grow ellipsis">src/webview/main.ts</span><span class="add" style="font-size:12px">+12</span><span class="del" style="font-size:12px">−3</span>
-            </div>
-            <pre style="padding:10px 12px"><span class="del">- const narrow = width &lt; 480;</span>
-<span class="add">+ const narrow = matchMedia(</span>
-<span class="add">+   '(max-width: 520px)').matches;</span>
-<span class="ctx">  applyLayout(narrow);</span></pre>
-          </div>
-        </div>
-      </details>
-      <div class="reply">移动端页面已完成，分三屏：会话列表、对话和授权确认。窄屏判断改用 <code>matchMedia</code>，旋转屏幕时布局会跟着切换。</div>
-    </div>
-
-    <!-- 进行中的一轮：过程实时展开，结束后自动折叠 -->
-    <div class="me">输入框在键盘弹起时被挡住了，改一下。</div>
-    <div class="turn" id="live-turn">
-      <details class="steps" open>
-        <summary><span class="spin" aria-hidden="true"></span><span class="grow" id="live-sum">执行中 · 第 2 步</span><svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></summary>
-        <div class="steps-body">
-          <div class="think"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Thinking · 3s</span></div>
-          <div class="card tool-h">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9a9ca1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
-            <b>Edit</b><span class="path grow ellipsis">media/main.css</span><span class="add" style="font-size:12px">+8</span><span class="del" style="font-size:12px">−1</span>
-          </div>
-        </div>
-      </details>
-      <div class="reply" id="live">输入区改成了底部固定，并监听 <code>visualViewport</code> 的尺寸变化，键盘弹起时消息区跟着上推<span class="caret"></span></div>
-    </div>
-  </div></main>
-
-  <form class="composer" id="composer">
-    <label for="input" class="vh">输入消息</label>
-    <textarea id="input" rows="1" placeholder="回复中，可排队下一条…"></textarea>
-    <div style="display:flex;align-items:center;gap:6px">
-      <button type="button" class="icon-btn" style="width:34px;height:34px;border-radius:50%;color:var(--muted-2)" aria-label="添加图片"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-      <button type="button" class="chip" id="model-chip" aria-haspopup="dialog" aria-label="切换模型" style="display:flex;align-items:center;gap:4px"><span id="model-chip-text">Opus 5.5</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-      <button type="button" class="chip" id="mode">默认权限</button>
-      <span class="grow"></span>
-      <button type="submit" class="send" id="send" aria-label="停止"><span id="send-ic" style="width:10px;height:10px;border-radius:2px;background:#111214;display:block"></span></button>
-    </div>
-  </form>
-
-  <!-- 模型选择 -->
-  <div class="backdrop" id="model-backdrop" hidden></div>
-  <section class="sheet model-sheet" id="model-sheet" role="dialog" aria-modal="true" aria-labelledby="model-title" hidden>
-    <div class="grab"></div>
-    <div style="display:flex;align-items:center;gap:4px">
-      <button class="icon-btn" id="model-back" aria-label="返回模型列表" hidden style="margin-left:-12px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
-      <h2 id="model-title" class="grow">切换模型</h2>
-      <button class="icon-btn" id="model-close" aria-label="关闭" style="margin-right:-12px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
-    </div>
-    <div class="sub" id="model-hint" style="margin-top:-8px;font-size:13px">从下一条消息起生效，会话上下文保留</div>
-    <div id="model-list" class="opts" role="radiogroup" aria-labelledby="model-title"></div>
-  </section>
-</section>
-
-<!-- ========== 等你授权 ========== -->
-<section class="screen" id="approve" aria-label="等你授权">
-  <header class="bar">
-    <a class="icon-btn" href="#home" aria-label="返回会话列表"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></a>
-    <div class="grow"><h1>远端 SSH 一键授权</h1><div class="sub">Sonnet 5 · 上下文 12%</div></div>
+    <div class="grow"><h1 id="chat-title">新会话</h1><div class="sub" id="chat-sub"></div></div>
     <span style="width:44px;flex-shrink:0"></span>
   </header>
-  <main class="msgs">
-    <div class="me">改完打个包，版本号加一。</div>
-    <div class="reply">版本已改为 0.1.399，现在运行打包命令生成 release/claude-chat.vsix。</div>
-  </main>
-
-  <div class="backdrop"></div>
-  <section class="sheet" aria-labelledby="ask-title">
-    <div class="grab"></div>
-    <div id="ask" style="display:flex;flex-direction:column;gap:14px">
-      <div style="display:flex;align-items:center;gap:12px">
-        <div class="badge" style="background:var(--warn-bg);color:var(--warn)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></svg></div>
-        <div><h2 id="ask-title">Claude 请求运行命令</h2><div class="sub" style="color:var(--warn)">已等待 4 分钟</div></div>
-      </div>
-      <pre style="padding:12px 14px;border:1px solid var(--line);border-radius:12px;font-size:13px;color:#e1e2e5;white-space:pre-wrap;overflow-wrap:break-word">npm run package &amp;&amp; cp *.vsix release/claude-chat.vsix</pre>
-      <div style="display:flex;flex-direction:column;gap:6px">
-        <div class="kv"><span>目录</span><span class="mono" style="font-size:12px;color:var(--text-2)">~/lwj/claude-chat</span></div>
-        <div class="kv"><span>说明</span><span style="color:var(--text-2)">打包插件并覆盖仓库内安装包</span></div>
-      </div>
-      <div class="row2">
-        <button class="btn" data-choice="deny">拒绝</button>
-        <button class="btn primary" data-choice="allow">允许</button>
-      </div>
-      <button class="link-btn" data-choice="always">本会话总是允许此类命令</button>
+  <div class="banner" id="chat-banner" hidden></div>
+  <main class="scroll" id="chat-scroll"><div class="msgs" id="msgs"></div></main>
+  <form class="composer" id="composer">
+    <div class="queued" id="queued" hidden></div>
+    <label for="input" class="vh">输入消息</label>
+    <textarea id="input" rows="1" placeholder="给 Claude 发消息"></textarea>
+    <div style="display:flex;align-items:center;gap:6px">
+      <button type="button" class="chip" id="model-chip" aria-haspopup="dialog" aria-label="切换模型"><span id="model-chip-text">默认模型</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      <button type="button" class="chip" id="mode-chip" aria-haspopup="dialog" aria-label="切换权限模式"><span id="mode-chip-text">发送前确认</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      <span class="grow"></span>
+      <button type="submit" class="send" id="send" aria-label="发送"></button>
     </div>
-    <div id="done" hidden style="flex-direction:column;gap:14px;padding:8px 0 4px">
-      <div style="display:flex;align-items:center;gap:12px">
-        <div class="badge" id="done-badge" style="border-radius:50%"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></div>
-        <div><h2 id="done-title"></h2><div class="sub" id="done-sub" style="font-size:13px"></div></div>
-      </div>
-      <div class="row2">
-        <button class="btn" id="undo-choice">撤回</button>
-        <a class="btn primary" href="#chat">查看对话</a>
-      </div>
-    </div>
-  </section>
+  </form>
 </section>
 
+<div class="backdrop" id="backdrop" hidden></div>
+<section class="sheet" id="sheet" role="dialog" aria-modal="true" hidden></section>
+<div class="toast" id="toast" role="status" hidden></div>
+
 </div>
-
-<script>
-(() => {
-  const $ = (s) => document.querySelector(s);
-
-  // 路由：#home / #chat / #approve
-  const show = () => {
-    const id = (location.hash || '#home').slice(1);
-    document.querySelectorAll('.screen').forEach((el) => el.classList.toggle('on', el.id === id));
-    if (!document.getElementById(id)) $('#home').classList.add('on');
-  };
-  addEventListener('hashchange', show);
-  show();
-
-  // 授权
-  const texts = {
-    allow: ['已允许', 'Claude 继续执行，完成后推送通知', 'var(--ok-bg)', 'var(--ok)'],
-    always: ['已允许并记住', '本会话内同类命令不再询问', 'var(--ok-bg)', 'var(--ok)'],
-    deny: ['已拒绝', 'Claude 会收到拒绝并调整做法', 'var(--bad-bg)', 'var(--bad)'],
-  };
-  const setChoice = (c) => {
-    $('#ask').hidden = !!c;
-    $('#done').hidden = !c;
-    $('#done').style.display = c ? 'flex' : 'none';
-    const tag = $('#home-wait-tag'), desc = $('#home-wait-desc');
-    if (!c) { tag.textContent = '等你输入'; desc.textContent = '请求运行 Bash：npm run package'; return; }
-    const [t, s, bg, fg] = texts[c];
-    $('#done-title').textContent = t;
-    $('#done-sub').textContent = s;
-    $('#done-badge').style.background = bg;
-    $('#done-badge').style.color = fg;
-    tag.textContent = c === 'deny' ? '已拒绝' : '执行中';
-    desc.textContent = s;
-  };
-  document.querySelectorAll('[data-choice]').forEach((b) => b.addEventListener('click', () => setChoice(b.dataset.choice)));
-  $('#undo-choice').addEventListener('click', () => setChoice(null));
-
-  // 对话：一轮回答结束后，过程（思考、工具调用）自动折叠，只留结果
-  const scroller = $('#msgs').parentElement;
-  const toBottom = () => { scroller.scrollTop = 1e9; };
-  const okIcon = '<span class="ok-ic"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span>';
-  let busy = false;
-  let current = null; // { turn, steps, startedAt, timer }
-
-  const setBusy = (v) => {
-    busy = v;
-    $('#send').setAttribute('aria-label', v ? '停止' : '发送');
-    $('#send-ic').outerHTML = v
-      ? '<span id="send-ic" style="width:10px;height:10px;border-radius:2px;background:#111214;display:block"></span>'
-      : '<svg id="send-ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#121314" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>';
-  };
-
-  const finishTurn = (turn, { steps, secs, stopped }) => {
-    const det = turn.querySelector('.steps');
-    const sum = det.querySelector('summary');
-    sum.querySelector('.spin, .ok-ic')?.remove();
-    sum.insertAdjacentHTML('afterbegin', okIcon);
-    sum.querySelector('.grow').textContent = `${stopped ? '已停止' : '已执行'} ${steps} 步 · 用时 ${secs}s`;
-    det.open = false;
-    turn.querySelector('.caret')?.remove();
-    if (stopped) turn.querySelector('.reply').insertAdjacentHTML('beforeend', '<div class="sub" style="margin-top:6px">已手动停止</div>');
-    current = null;
-    setBusy(false);
-    toBottom();
-    if (queue.length) setTimeout(() => startTurn(queue.shift()), 400);
-  };
-  const queue = [];
-
-  // 第二轮在进入对话页时正在进行，几秒后自动完成并折叠
-  const live = $('#live-turn');
-  current = { turn: live, steps: 2, startedAt: Date.now() - 6000 };
-  setBusy(true);
-  let liveStarted = false;
-  const startLive = () => {
-    if (liveStarted || location.hash !== '#chat') return;
-    liveStarted = true;
-    current.startedAt = Date.now() - 6000;
-    current.timer = setTimeout(() => finishTurn(live, { steps: 2, secs: 11 }), 4000);
-  };
-  addEventListener('hashchange', startLive);
-  startLive();
-
-  const startTurn = (text) => {
-    const me = document.createElement('div');
-    me.className = 'me';
-    me.textContent = text;
-    const turn = document.createElement('div');
-    turn.className = 'turn';
-    turn.innerHTML = `<details class="steps" open><summary><span class="spin" aria-hidden="true"></span><span class="grow">执行中 · 第 1 步</span><svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></summary><div class="steps-body"><div class="think"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Thinking…</span></div></div></details><div class="reply"></div>`;
-    $('#msgs').append(me, turn);
-    toBottom();
-    const startedAt = Date.now();
-    current = { turn, steps: 1, startedAt };
-    setBusy(true);
-    current.timer = setTimeout(() => {
-      turn.querySelector('.think span').textContent = 'Thinking · 2s';
-      turn.querySelector('.steps-body').insertAdjacentHTML('beforeend', '<div class="card tool-h"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9a9ca1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><b>Grep</b><span class="path grow ellipsis">composer</span><span style="font-size:12px;color:var(--muted)">4 处</span></div>');
-      turn.querySelector('summary .grow').textContent = '执行中 · 第 2 步';
-      turn.querySelector('.reply').innerHTML = '已收到，正在处理<span class="caret"></span>';
-      current.steps = 2;
-      toBottom();
-      current.timer = setTimeout(() => {
-        turn.querySelector('.reply').textContent = `好的，「${text}」已处理完成。`;
-        finishTurn(turn, { steps: 2, secs: Math.max(1, Math.round((Date.now() - startedAt) / 1000)) });
-      }, 2200);
-    }, 1500);
-  };
-
-  $('#composer').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const text = $('#input').value.trim();
-    if (busy && !text && current) { // 停止
-      clearTimeout(current.timer);
-      finishTurn(current.turn, { steps: current.steps, secs: Math.max(1, Math.round((Date.now() - current.startedAt) / 1000)), stopped: true });
-      return;
-    }
-    if (!text) return;
-    $('#input').value = '';
-    if (busy) { queue.push(text); $('#send').setAttribute('aria-label', '停止'); return; } // 回复中：排队，本轮结束后自动发送
-    startTurn(text);
-  });
-  $('#input').addEventListener('input', (e) => {
-    e.target.style.height = 'auto';
-    e.target.style.height = e.target.scrollHeight + 'px';
-    if (!busy) return;
-    $('#send').setAttribute('aria-label', e.target.value.trim() ? '回复结束后发送' : '停止');
-  });
-  // 模型切换（列表与插件 webview 的 MODELS 一致）
-  const MODELS = [
-    { id: '', label: '默认模型', short: '默认', desc: '使用 CLI 默认模型' },
-    { id: 'fable', label: 'Claude Fable 5.1', short: 'Fable 5.1', desc: '最强 · 深度推理与长程任务',
-      versions: [['fable', 'Fable 5.1', '最新'], ['claude-fable-5', 'Fable 5', '2026-06']] },
-    { id: 'opus', label: 'Claude Opus 5.5', short: 'Opus 5.5', desc: '长程编码 · 企业级任务',
-      versions: [['opus', 'Opus 5.5', '最新'], ['claude-opus-5', 'Opus 5', '2026-07'], ['claude-opus-4-8', 'Opus 4.8', '2026-05'], ['claude-opus-4-7', 'Opus 4.7', '2026-04'], ['claude-opus-4-6', 'Opus 4.6', '2026-02'], ['claude-opus-4-5', 'Opus 4.5', '2025-11']] },
-    { id: 'sonnet', label: 'Claude Sonnet 5', short: 'Sonnet 5', desc: '均衡 · 日常编码',
-      versions: [['sonnet', 'Sonnet 5', '最新'], ['claude-sonnet-4-6', 'Sonnet 4.6', '2026-02'], ['claude-sonnet-4-5', 'Sonnet 4.5', '2025-09']] },
-    { id: 'haiku', label: 'Claude Haiku 4.5', short: 'Haiku 4.5', desc: '最快 · 轻量任务' },
-  ];
-  let model = { family: 'opus', id: 'opus' };
-  const modelLabel = () => {
-    const fam = MODELS.find((m) => m.id === model.family);
-    const v = fam.versions?.find((x) => x[0] === model.id);
-    return v ? v[1] : fam.short;
-  };
-  const checkSvg = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
-  const chevSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
-  let verFamily = null; // 非空时显示该系列的版本列表
-  const row = (attrs, on, name, desc, tail = '') =>
-    `<div class="opt-row"><button class="opt" role="radio" aria-checked="${on}" ${attrs}><span class="check">${on ? checkSvg : ''}</span><span class="grow"><div class="nm">${name}</div>${desc ? `<div class="ds">${desc}</div>` : ''}</span></button>${tail}</div>`;
-  const renderModels = () => {
-    const fam = verFamily && MODELS.find((m) => m.id === verFamily);
-    $('#model-back').hidden = !fam;
-    $('#model-title').textContent = fam ? `${fam.label.replace('Claude ', '')} 版本` : '切换模型';
-    $('#model-hint').textContent = fam ? '默认跟随最新版本，CLI 升级后自动切到新版' : '从下一条消息起生效，会话上下文保留';
-    $('#model-list').innerHTML = fam
-      ? fam.versions.map(([id, label, date]) => row(`data-ver="${id}"`, id === model.id, label, date === '最新' ? '最新 · 跟随更新' : `${date} 发布`)).join('')
-      : MODELS.map((m) => {
-          const on = m.id === model.family;
-          const tail = on && m.versions ? `<button class="ver-btn" data-vers="${m.id}" aria-label="选择 ${m.short} 的版本">${modelLabel()}${chevSvg}</button>` : '';
-          return row(`data-fam="${m.id}"`, on, m.label, m.desc, tail);
-        }).join('');
-  };
-  const applyModel = () => {
-    const name = modelLabel();
-    $('#model-name').textContent = name;
-    $('#model-chip-text').textContent = name;
-  };
-  const openModels = (v) => {
-    $('#model-sheet').hidden = !v;
-    $('#model-backdrop').hidden = !v;
-    verFamily = null;
-    if (v) renderModels();
-  };
-  $('#model-chip').addEventListener('click', () => openModels(true));
-  $('#model-close').addEventListener('click', () => openModels(false));
-  $('#model-backdrop').addEventListener('click', () => openModels(false));
-  $('#model-back').addEventListener('click', () => { verFamily = null; renderModels(); });
-  $('#model-list').addEventListener('click', (e) => {
-    const vers = e.target.closest('[data-vers]');
-    if (vers) { verFamily = vers.dataset.vers; renderModels(); return; }
-    const ver = e.target.closest('[data-ver]');
-    if (ver) { model.id = ver.dataset.ver; applyModel(); openModels(false); return; }
-    const fam = e.target.closest('[data-fam]');
-    if (!fam) return;
-    const m = MODELS.find((x) => x.id === fam.dataset.fam);
-    // 选系列即生效（默认最新版）；再次点已选中的系列不改版本
-    if (model.family !== m.id) model = { family: m.id, id: m.versions ? m.versions[0][0] : m.id };
-    applyModel();
-    openModels(false);
-  });
-  addEventListener('hashchange', () => openModels(false));
-
-  const modes = ['默认权限', '自动接受编辑', 'Auto', '计划模式'];
-  $('#mode').addEventListener('click', (e) => { e.target.textContent = modes[(modes.indexOf(e.target.textContent) + 1) % modes.length]; });
-})();
-</script>
+<script src="native.js"></script>
+<script src="remote.js"></script>
+<script src="claude.js"></script>
+<script src="app.js"></script>
+<script src="chat.js"></script>
 </body>
 </html>

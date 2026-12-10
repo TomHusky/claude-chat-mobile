@@ -1,0 +1,385 @@
+// ClaudeCopilot 移动端：SSH 连接、项目与会话列表、远端 claude 进程管理、路由。对话与弹层见 chat.js。
+'use strict';
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const LOGO = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g stroke-width="2.2" stroke-linecap="round"><line x1="16" y1="12" x2="23" y2="12" stroke="#e74c3c"/><line x1="15.46" y1="14" x2="21.53" y2="17.5" stroke="#e67e22"/><line x1="14" y1="15.46" x2="17.5" y2="21.53" stroke="#f1c40f"/><line x1="12" y1="16" x2="12" y2="23" stroke="#2ecc71"/><line x1="10" y1="15.46" x2="6.5" y2="21.53" stroke="#27ae60"/><line x1="8.54" y1="14" x2="2.47" y2="17.5" stroke="#1abc9c"/><line x1="8" y1="12" x2="1" y2="12" stroke="#00bcd4"/><line x1="8.54" y1="10" x2="2.47" y2="6.5" stroke="#3498db"/><line x1="10" y1="8.54" x2="6.5" y2="2.47" stroke="#5b6cf0"/><line x1="12" y1="8" x2="12" y2="1" stroke="#8e44ad"/><line x1="14" y1="8.54" x2="17.5" y2="2.47" stroke="#c0399b"/><line x1="15.46" y1="10" x2="21.53" y2="6.5" stroke="#e84393"/></g></svg>';
+$('#logo-big').innerHTML = LOGO.replace('width="22" height="22"', 'width="28" height="28"');
+
+const IC = {
+  check: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+  x: '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  chev: '<svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
+  bigCheck: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+  close: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  back: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
+  term: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></svg>',
+  pen: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
+  ask: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><path d="M12 17h.01"/></svg>',
+  folder: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  stop: '<span style="width:10px;height:10px;border-radius:2px;background:#111214;display:block"></span>',
+  up: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#111214" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>',
+};
+
+// 模型与权限模式：和 ClaudeCopilot 插件里的列表一致
+const MODELS = [
+  { id: '', label: '默认模型', short: '默认模型', desc: '使用 CLI 默认模型' },
+  { id: 'fable', label: 'Claude Fable 5.1', short: 'Fable 5.1', desc: '最强 · 深度推理与长程任务', versions: [['fable', 'Fable 5.1', ''], ['claude-fable-5', 'Fable 5', '2026-06']] },
+  { id: 'opus', label: 'Claude Opus 5.5', short: 'Opus 5.5', desc: '长程编码 · 企业级任务', versions: [['opus', 'Opus 5.5', ''], ['claude-opus-5', 'Opus 5', '2026-07'], ['claude-opus-4-8', 'Opus 4.8', '2026-05'], ['claude-opus-4-7', 'Opus 4.7', '2026-04'], ['claude-opus-4-6', 'Opus 4.6', '2026-02'], ['claude-opus-4-5', 'Opus 4.5', '2025-11']] },
+  { id: 'sonnet', label: 'Claude Sonnet 5', short: 'Sonnet 5', desc: '均衡 · 日常编码', versions: [['sonnet', 'Sonnet 5', ''], ['claude-sonnet-4-6', 'Sonnet 4.6', '2026-02'], ['claude-sonnet-4-5', 'Sonnet 4.5', '2025-09']] },
+  { id: 'haiku', label: 'Claude Haiku 4.5', short: 'Haiku 4.5', desc: '最快 · 轻量任务' },
+];
+const MODES = [
+  { id: 'default', title: '发送前确认', desc: '每次编辑或执行命令前请求你确认' },
+  { id: 'acceptEdits', title: '自动编辑', desc: '直接编辑文件，执行命令仍需确认' },
+  { id: 'plan', title: '规划模式', desc: '先探索代码并给出方案，再开始编辑' },
+  { id: 'auto', title: 'Auto 模式', desc: '自动为每个任务选择合适的权限' },
+  { id: 'bypassPermissions', title: '绕过权限', desc: '跳过所有权限检查（危险）', danger: true },
+];
+const modelFamily = (id) => MODELS.find((m) => m.id === id || (m.versions || []).some((v) => v[0] === id));
+const modelName = (id) => {
+  const f = modelFamily(id ?? '');
+  if (!f) return id;
+  const v = (f.versions || []).find((x) => x[0] === id);
+  return v ? v[1] : f.short;
+};
+const modeName = (id) => MODES.find((m) => m.id === id)?.title ?? id;
+
+// ------------------------------------------------------------------ 本地保存的设置
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
+const save = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+let ssh = load('ccm.ssh', null); // { host, port, user, password, privateKey, passphrase, claudePath }
+const prefs = Object.assign({ model: '', permissionMode: 'default', project: '' }, load('ccm.prefs', {}));
+const savePrefs = () => save('ccm.prefs', prefs);
+
+// state：对话页 / 列表页共用的整体状态（与之前插件推来的结构一致）
+let state = null; // { host, project, model, permissionMode, sessions: [{id,title,updatedAt,status,waiting}] }
+let projects = [];
+let home = '';
+let online = false;
+let connecting = null;
+
+// ------------------------------------------------------------------ 连接
+function fillForm() {
+  const s = ssh || {};
+  $('#f-host').value = s.host || '';
+  $('#f-port').value = s.port || 22;
+  $('#f-user').value = s.user || '';
+  $('#f-pass').value = '';
+  $('#f-key').value = s.privateKey || '';
+  $('#f-claude').value = s.claudePath || '';
+  $('#key-box').hidden = !s.privateKey;
+}
+$('#toggle-key').addEventListener('click', () => { $('#key-box').hidden = !$('#key-box').hidden; });
+
+$('#connect-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errEl = $('#connect-err');
+  errEl.textContent = '';
+  const host = $('#f-host').value.trim();
+  const user = $('#f-user').value.trim();
+  const password = $('#f-pass').value;
+  const privateKey = $('#f-key').value.trim();
+  if (!host) { errEl.textContent = '请填写主机地址'; return; }
+  if (!user) { errEl.textContent = '请填写用户名'; return; }
+  const keepPass = ssh && ssh.host === host && ssh.user === user ? ssh.password : '';
+  if (!password && !privateKey && !keepPass) { errEl.textContent = '请填写密码，或者使用私钥'; return; }
+  const next = {
+    host,
+    port: Number($('#f-port').value) || 22,
+    user,
+    password: password || keepPass || '',
+    privateKey,
+    passphrase: privateKey ? $('#f-pass').value : '',
+    claudePath: $('#f-claude').value.trim(),
+  };
+  const btn = $('#connect-btn');
+  btn.disabled = true;
+  btn.textContent = '连接中…';
+  try {
+    try {
+      await connect(next);
+    } catch (err) {
+      // 服务器重装后指纹会变；也可能是被冒充，所以必须让人确认
+      if (!/指纹/.test(err.message) || !confirm(`${err.message}。\n\n如果确认是自己的机器重装或换了系统，可以信任新的指纹继续连接。要信任吗？`)) throw err;
+      await Native.forgetHost(next.host, next.port);
+      await connect(next);
+    }
+    ssh = next;
+    save('ccm.ssh', ssh);
+    go('#home', true);
+  } catch (err) {
+    errEl.textContent = err.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '连接';
+  }
+});
+
+async function connect(cfg) {
+  if (connecting) return connecting;
+  connecting = (async () => {
+    try {
+      await Native.connect(cfg);
+      online = true;
+      // 检查远端有没有 claude
+      const probe = await Native.exec(loginCmd('', ['/bin/sh', '-c', `command -v ${q(cfg.claudePath || 'claude')} || echo @@NOCLAUDE`]));
+      if (/@@NOCLAUDE/.test(probe.stdout)) {
+        throw new Error(`已登录，但远端找不到 ${cfg.claudePath || 'claude'} 命令。请在远端安装 Claude Code，或在「claude 路径」里填完整路径`);
+      }
+      const r = await Remote.projects();
+      projects = r.projects;
+      home = r.home;
+      if (!prefs.project) prefs.project = projects[0]?.cwd || home;
+      savePrefs();
+      state = { host: cfg.host, project: prefs.project, model: prefs.model, permissionMode: prefs.permissionMode, sessions: [] };
+      paintConn();
+      await refreshSessions();
+    } catch (err) {
+      online = false;
+      Native.disconnect();
+      throw err;
+    } finally {
+      connecting = null;
+    }
+  })();
+  return connecting;
+}
+
+let retryTimer = null;
+Native.onDisconnect = (why) => {
+  online = false;
+  paintConn();
+  for (const p of procs.values()) p.kill();
+  procs.clear();
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(reconnect, 3000);
+  if (why) toast('与远端的连接断开了，正在重连…', true);
+};
+async function reconnect() {
+  if (online || !ssh) return;
+  try {
+    await connect(ssh);
+    if (cur && cur.sid) loadSession(cur.sid, true);
+  } catch {
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(reconnect, 5000);
+  }
+}
+
+function logout() {
+  clearTimeout(retryTimer);
+  for (const p of procs.values()) p.kill();
+  procs.clear();
+  Native.disconnect();
+  online = false;
+  state = null;
+  cur = null;
+  if (ssh) { ssh = { ...ssh, password: '', passphrase: '' }; save('ccm.ssh', ssh); }
+  fillForm();
+  go('#connect', true);
+}
+$('#disconnect-btn').addEventListener('click', () => {
+  if (!confirm('断开连接？正在运行的会话会停止，之后需要重新输入密码。')) return;
+  logout();
+});
+
+function paintConn() {
+  const label = ssh ? `${ssh.user}@${ssh.host}` : '远端';
+  $('#conn-dot').classList.toggle('off', !online);
+  $('#conn-text').textContent = online ? `${label} 已连接` : `${label} 连接中断，正在重连…`;
+  $('#chat-banner').hidden = online;
+  $('#chat-banner').textContent = '与远端的连接中断，正在重连…';
+}
+
+// ------------------------------------------------------------------ 会话列表与进程
+const procs = new Map(); // sessionId → ClaudeProc（本 APP 在远端启动的 claude）
+const MAX_PROCS = 4;
+let sessionsCache = [];
+
+async function refreshSessions() {
+  if (!online || !state) return;
+  try {
+    sessionsCache = await Remote.sessions(prefs.project);
+  } catch (err) {
+    toast('读取会话列表失败：' + err.message, true);
+  }
+  rebuildState();
+}
+function rebuildState() {
+  if (!state) return;
+  const list = sessionsCache.map((s) => ({ ...s }));
+  // 刚新建、还没写进 transcript 的会话也要显示
+  for (const [sid, p] of procs) {
+    if (p.opts.cwd === prefs.project && !list.some((s) => s.id === sid)) list.unshift({ id: sid, title: p.title || '新会话', updatedAt: p.lastUsed });
+  }
+  for (const s of list) {
+    const p = procs.get(s.id);
+    s.status = p?.pending ? 'waiting' : p?.busy ? 'running' : 'idle';
+    if (p?.pending) s.waiting = describeAsk(p.pending);
+  }
+  state = { host: ssh?.host || '', project: prefs.project, model: prefs.model, permissionMode: prefs.permissionMode, sessions: list };
+  paintHome();
+  paintChatMeta();
+}
+let rebuildTimer = null;
+const touch = () => { if (!rebuildTimer) rebuildTimer = setTimeout(() => { rebuildTimer = null; rebuildState(); }, 200); };
+
+function describeAsk(p) {
+  const i = p.input || {};
+  if (p.toolName === 'AskUserQuestion') return `回答问题：${(i.questions?.[0]?.question || '').slice(0, 60)}`;
+  const raw = typeof i.command === 'string' ? i.command : typeof i.file_path === 'string' ? String(i.file_path).split('/').pop() : typeof i.url === 'string' ? i.url : '';
+  return `${p.displayName || p.toolName}${raw ? '：' + raw.replace(/\s+/g, ' ').slice(0, 80) : ''}`;
+}
+
+/** 拿到（必要时启动）某个会话的远端 claude 进程。 */
+async function procFor(sid, isNew, firstText) {
+  let p = procs.get(sid);
+  if (p && !p.exited) { p.lastUsed = Date.now(); return p; }
+  // 超出上限：结束最久没用、且空闲的那个
+  if (procs.size >= MAX_PROCS) {
+    const idle = [...procs.values()].filter((x) => !x.busy && !x.pending).sort((a, b) => a.lastUsed - b.lastUsed)[0];
+    if (idle) { idle.kill(); procs.delete(idle.sessionId); }
+  }
+  p = new ClaudeProc({
+    cwd: prefs.project,
+    sessionId: sid,
+    resume: !isNew,
+    model: prefs.model,
+    permissionMode: prefs.permissionMode,
+    claudePath: ssh?.claudePath,
+    onEvent: onProcEvent,
+  });
+  if (isNew && firstText) p.title = firstText.replace(/\s+/g, ' ').slice(0, 60);
+  procs.set(sid, p);
+  touch();
+  try {
+    await p.start();
+  } catch (err) {
+    procs.delete(sid);
+    touch();
+    throw err;
+  }
+  return p;
+}
+function onProcEvent(p, e) {
+  if (e.kind === 'exit') { if (procs.get(p.sessionId) === p) procs.delete(p.sessionId); touch(); return; }
+  onSessionEvent(p.sessionId, e);
+  if (e.kind === 'busy' || e.kind === 'permission_request' || e.kind === 'permission_resolved') touch();
+  if (e.kind === 'result') setTimeout(refreshSessions, 800); // 新会话的标题、时间
+}
+
+function sessRow(s) {
+  const tag = s.status === 'waiting' ? '<span class="when tag tag-waiting">等你处理</span>'
+    : s.status === 'running' ? '<span class="when tag tag-running">回复中</span>'
+    : `<span class="when">${esc(when(s.updatedAt))}</span>`;
+  const desc = s.status === 'waiting' ? s.waiting : s.status === 'running' ? '正在回复…' : '';
+  return `<li><a class="sess" href="#chat/${encodeURIComponent(s.id)}"><span class="st st-${s.status}"></span><span class="grow"><span class="t"><span class="name ellipsis">${esc(s.title || '新对话')}</span>${tag}</span>${desc ? `<span class="desc ellipsis">${esc(desc)}</span>` : ''}</span></a></li>`;
+}
+function when(ms) {
+  const d = new Date(ms);
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  if (d.toDateString() === now.toDateString()) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const y = new Date(now);
+  y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return '昨天';
+  if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}月${d.getDate()}日`;
+  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+}
+const shortPath = (p) => (home && p.startsWith(home) ? '~' + p.slice(home.length) : p) || '~';
+const projectName = (p) => (p && p !== home ? p.split('/').filter(Boolean).pop() : '主目录');
+
+function paintHome() {
+  paintConn();
+  if (!state) { $('#home-body').innerHTML = '<div class="empty">正在连接…</div>'; return; }
+  $('#home-project').textContent = projectName(state.project);
+  $('#home-path').textContent = shortPath(state.project);
+  const list = state.sessions || [];
+  const waiting = list.filter((s) => s.status === 'waiting');
+  const rest = list.filter((s) => s.status !== 'waiting');
+  let html = '';
+  if (waiting.length) html += `<div class="group">等你处理</div><ul class="list">${waiting.map(sessRow).join('')}</ul>`;
+  if (rest.length) html += `<div class="group">最近</div><ul class="list">${rest.map(sessRow).join('')}</ul>`;
+  if (!list.length) html += '<div class="empty">这个目录还没有会话<br>点右上角新建一个</div>';
+  html += '<div style="height:24px"></div>';
+  $('#home-body').innerHTML = html;
+}
+$('#refresh-btn').addEventListener('click', () => { refreshSessions(); toast('已刷新'); });
+
+// ------------------------------------------------------------------ 切换项目（工作目录）
+$('#project-btn').addEventListener('click', openProjects);
+function openProjects() {
+  const rows = projects.map((p) => optRow(`data-project="${esc(p.cwd)}"`, p.cwd === prefs.project, projectName(p.cwd), `${shortPath(p.cwd)} · ${p.count} 个会话`)).join('');
+  openSheet('project', sheetHead('切换项目') +
+    '<div class="sub" style="margin-top:-8px;font-size:13px">claude 会在所选目录里运行</div>' +
+    (rows ? `<div class="opts" role="radiogroup">${rows}</div>` : '') +
+    `<div style="display:flex;gap:8px"><input class="q-input" id="custom-dir" placeholder="其他目录，例如 ~/work/app" autocapitalize="off" spellcheck="false" style="flex:1;min-width:0;width:auto"><button class="btn" style="width:72px;height:46px;flex-shrink:0" data-act="custom-dir">打开</button></div>`);
+}
+async function switchProject(dir) {
+  let cwd = dir.trim();
+  if (!cwd) return;
+  if (cwd === '~' || cwd.startsWith('~/')) cwd = home + cwd.slice(1);
+  const r = await Native.exec(shScript('cd "$1" 2>/dev/null && pwd || echo @@NODIR', cwd));
+  if (/@@NODIR/.test(r.stdout)) { toast('远端没有这个目录', true); return; }
+  prefs.project = r.stdout.trim().split('\n').pop();
+  savePrefs();
+  closeSheet();
+  sessionsCache = [];
+  rebuildState();
+  await refreshSessions();
+}
+
+// ------------------------------------------------------------------ 路由：#home、#chat/<会话 id>、#chat/new
+function go(hash, replace) {
+  if (replace) history.replaceState(null, '', hash);
+  else location.hash = hash;
+  route();
+}
+function route() {
+  closeSheet();
+  if (!ssh || !state) { show('connect'); return; }
+  const h = location.hash || '#home';
+  const m = /^#chat\/(.+)$/.exec(h);
+  if (m) {
+    show('chat');
+    const sid = decodeURIComponent(m[1]);
+    if (sid === 'new') openNew();
+    else if (!cur || cur.sid !== sid) loadSession(sid);
+    else if (cur.pending) openAsk(cur.pending);
+    return;
+  }
+  show('home');
+  paintHome();
+}
+function show(id) {
+  document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('on', s.id === id));
+}
+addEventListener('hashchange', route);
+
+// ------------------------------------------------------------------ 提示条
+let toastTimer = null;
+function toast(msg, isErr) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.toggle('err', !!isErr);
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, isErr ? 4500 : 2200);
+}
+
+// 启动：有保存的密码 / 私钥就自动连上
+async function boot() {
+  fillForm();
+  if (ssh && (ssh.password || ssh.privateKey)) {
+    show('home');
+    $('#home-body').innerHTML = '<div class="empty">正在连接…</div>';
+    try {
+      await connect(ssh);
+    } catch (err) {
+      $('#connect-err').textContent = err.message;
+    }
+  }
+  route();
+}

@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -24,11 +25,13 @@ import androidx.webkit.WebViewAssetLoader
  * - 页面通过 WebViewAssetLoader 以 https://appassets.androidplatform.net/assets/ 提供，
  *   而不是 file://，这样 localStorage、fetch 等和在浏览器里表现一致。
  * - 系统栏、刘海、软键盘占用的区域用 padding 让出来，输入框不会被键盘挡住。
- * - 返回键先在页面内后退（会话列表 ← 对话 ← 授权），退到头才退出 APP。
+ * - 返回键先在页面内后退（对话 → 会话列表），退到头才退出 APP。
+ * - SSH 由原生层 SshBridge（JSch）完成，以 window.CCMNative 暴露给页面；页面本身不联网。
  */
 class MainActivity : ComponentActivity() {
 
     private lateinit var webView: WebView
+    private lateinit var ssh: SshBridge
 
     private val startUrl: String
         get() = BuildConfig.DEV_URL.ifEmpty { "https://$ASSET_HOST/assets/index.html" }
@@ -52,6 +55,10 @@ class MainActivity : ComponentActivity() {
             overScrollMode = WebView.OVER_SCROLL_NEVER
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            // 没有 WebChromeClient 时 confirm()/alert() 会被静默吞掉（断开连接、绕过权限都要确认）
+            webChromeClient = WebChromeClient()
+            ssh = SshBridge(this@MainActivity, this)
+            addJavascriptInterface(ssh, "CCMNative")
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(
                     view: WebView,
@@ -134,6 +141,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        ssh.close()
         (webView.parent as? FrameLayout)?.removeView(webView)
         webView.destroy()
         super.onDestroy()

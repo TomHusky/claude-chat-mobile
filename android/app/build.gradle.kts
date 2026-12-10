@@ -59,4 +59,6 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.webkit:webkit:1.12.1")
+    // SSH：维护中的 JSch 分支（支持新版 OpenSSH 的密钥与算法）
+    implementation("com.github.mwiede:jsch:0.2.20")
 }

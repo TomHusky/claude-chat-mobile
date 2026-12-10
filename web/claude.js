@@ -1,0 +1,227 @@
+// 驱动远端 claude 进程：和 Claude Agent SDK 一样用 stream-json 控制协议跟 CLI 对话。
+// 把 CLI 的输出翻译成对话页认识的事件：busy / session / block_start / text_delta / text_snap /
+// thinking_delta / tool_input / tool_result / permission_request / permission_resolved / result / error / status / exit
+'use strict';
+
+class ClaudeProc {
+  constructor(opts) {
+    this.opts = opts; // { cwd, sessionId, resume, model, permissionMode, claudePath, onEvent }
+    this.sessionId = opts.sessionId;
+    this.ch = null;
+    this.ctlSeq = 0;
+    this.ctl = new Map();
+    this.inflight = 0;
+    this.exited = false;
+    this.stderr = '';
+    this.msgId = null;
+    this.sawText = false;
+    this.asks = new Map(); // requestId → { input, suggestions }
+    this.pending = null; // 最近一条还没答复的授权 / 提问（重新打开对话时补弹）
+    this.lastUsed = Date.now();
+  }
+  get busy() { return this.inflight > 0; }
+  emit(e) {
+    if (e.kind === 'permission_request') this.pending = e;
+    if (e.kind === 'permission_resolved' && this.pending && this.pending.requestId === e.requestId) this.pending = null;
+    this.opts.onEvent(this, e);
+  }
+
+  async start() {
+    const o = this.opts;
+    const argv = [o.claudePath || 'claude',
+      '--output-format', 'stream-json', '--verbose', '--input-format', 'stream-json',
+      '--include-partial-messages', '--permission-prompt-tool', 'stdio',
+      '--permission-mode', o.permissionMode || 'default'];
+    if (o.model) argv.push('--model', o.model);
+    argv.push(o.resume ? `--resume=${o.sessionId}` : `--session-id=${o.sessionId}`);
+    this.ch = await Native.spawn(loginCmd(o.cwd, argv), (ev) => this.onRaw(ev));
+    try {
+      await this.control({ subtype: 'initialize', hooks: {} }, 45000);
+    } catch (err) {
+      this.kill();
+      const why = this.stderr.trim().split('\n').slice(-3).join(' ');
+      throw new Error(why ? `claude 启动失败：${why}` : `claude 启动失败：${err.message}`);
+    }
+  }
+
+  write(obj) {
+    if (this.ch != null && !this.exited) Native.write(this.ch, JSON.stringify(obj) + '\n');
+  }
+
+  control(request, timeoutMs = 15000) {
+    const request_id = `m_${++this.ctlSeq}`;
+    return new Promise((resolve, reject) => {
+      this.ctl.set(request_id, { resolve, reject });
+      setTimeout(() => { if (this.ctl.delete(request_id)) reject(new Error('CLI 没有响应')); }, timeoutMs);
+      this.write({ type: 'control_request', request_id, request });
+    });
+  }
+
+  send(text) {
+    this.lastUsed = Date.now();
+    this.inflight++;
+    this.emit({ kind: 'busy', busy: true });
+    this.write({ type: 'user', session_id: '', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'text', text }] } });
+  }
+  interrupt() { return this.control({ subtype: 'interrupt' }).catch(() => {}); }
+  setModel(model) { return this.control({ subtype: 'set_model', model: model || undefined }); }
+  setPermissionMode(mode) { return this.control({ subtype: 'set_permission_mode', mode }); }
+
+  /** 答复授权。suggestionId 形如 sugg:0，对应 CLI 给的「总是允许」之类选项。 */
+  respond(requestId, behavior, suggestionId) {
+    const ask = this.asks.get(requestId);
+    if (!ask) return;
+    this.asks.delete(requestId);
+    let response;
+    if (behavior === 'allow') {
+      response = { behavior: 'allow', updatedInput: ask.input };
+      const idx = suggestionId ? Number(String(suggestionId).replace('sugg:', '')) : -1;
+      if (idx >= 0 && ask.suggestions[idx]) response.updatedPermissions = [ask.suggestions[idx]];
+    } else {
+      response = { behavior: 'deny', message: '用户在手机上拒绝了这次操作' };
+    }
+    this.write({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response } });
+    this.emit({ kind: 'permission_resolved', requestId, behavior });
+  }
+  /** 答复 AskUserQuestion：answers 以问题原文为键；{} 表示跳过。 */
+  answer(requestId, answers) {
+    const ask = this.asks.get(requestId);
+    if (!ask) return;
+    this.asks.delete(requestId);
+    this.write({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response: { behavior: 'allow', updatedInput: { ...ask.input, answers } } } });
+    this.emit({ kind: 'permission_resolved', requestId, behavior: 'allow' });
+  }
+
+  kill() {
+    if (this.ch != null && !this.exited) Native.kill(this.ch);
+  }
+
+  onRaw(ev) {
+    if (ev.type === 'stderr') { this.stderr = (this.stderr + ev.data + '\n').slice(-4000); return; }
+    if (ev.type === 'exit') {
+      this.exited = true;
+      for (const [, p] of this.ctl) p.reject(new Error(ev.error || 'claude 进程已退出'));
+      this.ctl.clear();
+      if (this.pending) this.emit({ kind: 'permission_resolved', requestId: this.pending.requestId, behavior: 'deny' });
+      if (this.inflight > 0) {
+        this.inflight = 0;
+        const why = ev.error || this.stderr.trim().split('\n').slice(-2).join(' ');
+        this.emit({ kind: 'error', message: `claude 进程意外退出${why ? '：' + why : ''}` });
+        this.emit({ kind: 'busy', busy: false });
+      }
+      this.emit({ kind: 'exit' });
+      return;
+    }
+    if (ev.type !== 'line') return;
+    let m;
+    try { m = JSON.parse(ev.data); } catch { return; } // 登录 shell 的杂音之类
+    this.onMessage(m);
+  }
+
+  onMessage(m) {
+    switch (m.type) {
+      case 'control_response': {
+        const r = m.response || {};
+        const p = this.ctl.get(r.request_id);
+        if (!p) return;
+        this.ctl.delete(r.request_id);
+        if (r.subtype === 'error') p.reject(new Error(r.error || 'CLI 拒绝了请求'));
+        else p.resolve(r.response || {});
+        return;
+      }
+      case 'control_request': {
+        const req = m.request || {};
+        if (req.subtype === 'can_use_tool') {
+          const suggestions = req.permission_suggestions || [];
+          this.asks.set(m.request_id, { input: req.input || {}, suggestions });
+          this.emit({
+            kind: 'permission_request',
+            requestId: m.request_id,
+            toolUseId: req.tool_use_id,
+            toolName: req.tool_name,
+            displayName: req.display_name,
+            input: req.input || {},
+            description: req.description,
+            suggestions: suggestions.map((s, i) => ({ id: `sugg:${i}`, label: suggestionLabel(s) })).filter((s) => s.label),
+          });
+        } else {
+          // hook_callback 等没注册过的请求：直接放行，别让 CLI 干等
+          this.write({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: req.subtype === 'hook_callback' ? { continue: true } : {} } });
+        }
+        return;
+      }
+      case 'control_cancel_request':
+        if (this.asks.delete(m.request_id)) this.emit({ kind: 'permission_resolved', requestId: m.request_id, behavior: 'deny' });
+        return;
+      case 'system':
+        if (m.subtype === 'init') {
+          if (m.session_id) this.sessionId = m.session_id;
+          this.emit({ kind: 'session', sessionId: m.session_id, model: m.model, permissionMode: m.permissionMode });
+        } else if (m.subtype === 'status' && m.status === 'compacting') this.emit({ kind: 'compacting' });
+        else if (m.subtype === 'compact_boundary') this.emit({ kind: 'compacted' });
+        else if (m.subtype === 'api_retry') this.emit({ kind: 'status', label: `请求失败，正在第 ${m.attempt || ''} 次重试` });
+        return;
+      case 'stream_event': {
+        if (m.parent_tool_use_id) return; // 子 Agent 的过程不展示
+        const e = m.event || {};
+        if (e.type === 'message_start') {
+          this.msgId = e.message && e.message.id;
+          this.sawText = false;
+        } else if (e.type === 'content_block_start') {
+          const t = e.content_block && e.content_block.type;
+          if (t === 'text' || t === 'thinking') this.emit({ kind: 'block_start', blockType: t });
+        } else if (e.type === 'content_block_delta') {
+          const d = e.delta || {};
+          if (d.type === 'text_delta') { this.sawText = true; this.emit({ kind: 'text_delta', text: d.text }); }
+          else if (d.type === 'thinking_delta') this.emit({ kind: 'thinking_delta', text: d.thinking });
+        }
+        return;
+      }
+      case 'assistant': {
+        if (m.parent_tool_use_id) return;
+        const msg = m.message || {};
+        // 这条消息开始以后已经流式收到过文字，完整消息里的文字就不再重复补
+        const streamed = this.sawText;
+        for (const b of msg.content || []) {
+          if (b.type === 'tool_use') this.emit({ kind: 'tool_input', toolId: b.id, name: b.name, input: b.input || {} });
+          else if (b.type === 'text' && b.text && !streamed) {
+            // 没收到流式增量（比如错误提示）：整段补上
+            this.emit({ kind: 'block_start', blockType: 'text' });
+            this.emit({ kind: 'text_snap', text: b.text });
+          }
+        }
+        return;
+      }
+      case 'user': {
+        if (m.parent_tool_use_id) return;
+        const c = m.message && m.message.content;
+        if (!Array.isArray(c)) return;
+        for (const b of c) {
+          if (b.type === 'tool_result') this.emit({ kind: 'tool_result', toolUseId: b.tool_use_id, content: stringify(b.content).slice(0, 2000), isError: !!b.is_error });
+        }
+        return;
+      }
+      case 'result':
+        this.inflight = Math.max(0, this.inflight - 1);
+        this.emit({ kind: 'result', isError: !!m.is_error, durationMs: m.duration_ms });
+        if (!this.inflight) this.emit({ kind: 'busy', busy: false });
+        return;
+    }
+  }
+}
+
+function suggestionLabel(s) {
+  if (s.type === 'setMode' && s.mode) return `本会话总是允许（${s.mode}）`;
+  if (s.type === 'addRules') return '总是允许此类操作';
+  return '';
+}
+
+/** 生成会话 id（新会话用 --session-id 指定，CLI 沿用这个 id）。 */
+function newSessionId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
