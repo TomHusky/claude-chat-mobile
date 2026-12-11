@@ -61,14 +61,17 @@ let online = false;
 let connecting = null;
 
 // ------------------------------------------------------------------ 连接
+// 默认连接信息（与 ClaudeCopilot 插件的远端设置一致），只有密码需要自己填
+const DEFAULTS = { host: '192.168.2.188', port: 22, user: 'luowenjie', claudePath: '/Users/luowenjie/.local/bin/claude' };
+
 function fillForm() {
   const s = ssh || {};
-  $('#f-host').value = s.host || '';
-  $('#f-port').value = s.port || 22;
-  $('#f-user').value = s.user || '';
+  $('#f-host').value = s.host || DEFAULTS.host;
+  $('#f-port').value = s.port || DEFAULTS.port;
+  $('#f-user').value = s.user || DEFAULTS.user;
   $('#f-pass').value = '';
   $('#f-key').value = s.privateKey || '';
-  $('#f-claude').value = s.claudePath || '';
+  $('#f-claude').value = s.claudePath || DEFAULTS.claudePath;
   $('#key-box').hidden = !s.privateKey;
 }
 $('#toggle-key').addEventListener('click', () => { $('#key-box').hidden = !$('#key-box').hidden; });
@@ -92,7 +95,7 @@ $('#connect-form').addEventListener('submit', async (e) => {
     password: password || keepPass || '',
     privateKey,
     passphrase: privateKey ? $('#f-pass').value : '',
-    claudePath: $('#f-claude').value.trim(),
+    claudePath: $('#f-claude').value.trim() || DEFAULTS.claudePath,
   };
   const btn = $('#connect-btn');
   btn.disabled = true;
