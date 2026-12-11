@@ -66,7 +66,7 @@ done`));
     return { home, projects: out };
   },
 
-  /** 某个项目的会话列表：id、修改时间、标题（自定义标题 > AI 标题 > 第一条提问）。 */
+  /** 某个项目的会话列表：id、修改时间、标题（自定义标题 > AI 标题 > 第一条提问）、最后一段回复（预览）。 */
   async sessions(cwd) {
     const r = await Native.exec(shScript(FIND_DIR + `
 [ -n "$dir" ] || exit 0
@@ -75,11 +75,12 @@ ls -t "$dir"/*.jsonl 2>/dev/null | head -80 | while IFS= read -r f; do
   m=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f")
   t=$(grep -o '"customTitle":"[^"]*\\|"aiTitle":"[^"]*' "$f" | tail -1)
   u=$(grep -o '"role":"user","content":"[^"]*\\|"role":"user","content":\\[{"type":"text","text":"[^"]*' "$f" | head -6 | tr '\\n' '\\036')
-  printf '%s\\t%s\\t%s\\t%s\\n' "$id" "$m" "$t" "$u"
+  a=$(tail -c 200000 "$f" | grep -o '"role":"assistant",[^[]*"content":\\[{"type":"text","text":"[^"]*' | tail -1 | cut -c 1-800)
+  printf '%s\\t%s\\t%s\\t%s\\t%s\\n' "$id" "$m" "$t" "$u" "$a"
 done`, cwd));
     const list = [];
     for (const line of r.stdout.split('\n')) {
-      const [id, m, t, u] = line.split('\t');
+      const [id, m, t, u, a] = line.split('\t');
       if (!id || !/^[\w-]+$/.test(id)) continue;
       let title = '';
       if (t) title = jsonStr(t.replace(/^"(customTitle|aiTitle)":"/, ''));
@@ -89,7 +90,8 @@ done`, cwd));
           if (s && !isNoise(s)) { title = s; break; }
         }
       }
-      list.push({ id, updatedAt: +m * 1000, title: (title || '新对话').replace(/\s+/g, ' ').slice(0, 80) });
+      const preview = a ? plainText(jsonStr(a.replace(/^"role":"assistant",.*?"content":\[\{"type":"text","text":"/, ''))) : '';
+      list.push({ id, updatedAt: +m * 1000, title: (title || '新对话').replace(/\s+/g, ' ').slice(0, 80), preview: preview.slice(0, 140) });
     }
     return list;
   },
@@ -115,6 +117,14 @@ function jsonStr(raw) {
   const s = raw.replace(/\\+$/, (m) => (m.length % 2 ? m.slice(1) : m));
   try { return JSON.parse('"' + s + '"'); } catch { return s; }
 }
+/** 回复预览用：去掉 Markdown 记号，压成一行。 */
+const plainText = (s) => String(s)
+  .replace(/```[\s\S]*?(```|$)/g, ' ')
+  .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+  .replace(/[*_`#>|]+/g, '')
+  .replace(/^\s*[-+]\s+/gm, '')
+  .replace(/\s+/g, ' ')
+  .trim();
 const NOISE = /^(<command-|<local-command|<bash-|<task-notification|Caveat:|\[Request interrupted)/;
 const isNoise = (s) => NOISE.test(String(s).trim());
 function cleanUserText(s) {

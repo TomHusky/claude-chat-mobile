@@ -17,9 +17,13 @@ const IC = {
   term: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></svg>',
   pen: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
   ask: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><path d="M12 17h.01"/></svg>',
+  sun: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+  moon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
+  bubble: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+  alert: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/></svg>',
   folder: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
-  stop: '<span style="width:10px;height:10px;border-radius:2px;background:#111214;display:block"></span>',
-  up: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#111214" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>',
+  stop: '<span style="width:10px;height:10px;border-radius:2px;background:currentColor;display:block"></span>',
+  up: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>',
 };
 
 // 模型与权限模式：和 ClaudeCopilot 插件里的列表一致
@@ -50,8 +54,24 @@ const modeName = (id) => MODES.find((m) => m.id === id)?.title ?? id;
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
 const save = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 let ssh = load('ccm.ssh', null); // { host, port, user, password, privateKey, passphrase, claudePath }
-const prefs = Object.assign({ model: '', permissionMode: 'default', project: '' }, load('ccm.prefs', {}));
+const prefs = Object.assign({ model: '', permissionMode: 'default', project: '', theme: 'dark' }, load('ccm.prefs', {}));
 const savePrefs = () => save('ccm.prefs', prefs);
+
+// ------------------------------------------------------------------ 主题：深色 / 浅色（纸张）
+function applyTheme() {
+  const light = prefs.theme === 'light';
+  document.documentElement.dataset.theme = light ? 'light' : 'dark';
+  document.querySelector('meta[name="theme-color"]').content = light ? '#f5f0e4' : '#111214';
+  $('#theme-btn').innerHTML = light ? IC.moon : IC.sun;
+  $('#theme-btn').setAttribute('aria-label', light ? '切换到深色' : '切换到浅色');
+  try { window.CCMUi?.setTheme(light); } catch {} // APP 里同步系统栏图标和底色
+}
+$('#theme-btn').addEventListener('click', () => {
+  prefs.theme = prefs.theme === 'light' ? 'dark' : 'light';
+  savePrefs();
+  applyTheme();
+});
+applyTheme();
 
 // state：对话页 / 列表页共用的整体状态（与之前插件推来的结构一致）
 let state = null; // { host, project, model, permissionMode, sessions: [{id,title,updatedAt,status,waiting}] }
@@ -191,7 +211,7 @@ $('#disconnect-btn').addEventListener('click', () => {
 function paintConn() {
   const label = ssh ? `${ssh.user}@${ssh.host}` : '远端';
   $('#conn-dot').classList.toggle('off', !online);
-  $('#conn-text').textContent = online ? `${label} 已连接` : `${label} 连接中断，正在重连…`;
+  $('#conn-text').textContent = online ? label : `${label} · 重连中…`;
   $('#chat-banner').hidden = online;
   $('#chat-banner').textContent = '与远端的连接中断，正在重连…';
 }
@@ -274,11 +294,21 @@ function onProcEvent(p, e) {
 }
 
 function sessRow(s) {
-  const tag = s.status === 'waiting' ? '<span class="when tag tag-waiting">等你处理</span>'
-    : s.status === 'running' ? '<span class="when tag tag-running">回复中</span>'
-    : `<span class="when">${esc(when(s.updatedAt))}</span>`;
-  const desc = s.status === 'waiting' ? s.waiting : s.status === 'running' ? '正在回复…' : '';
-  return `<li><a class="sess" href="#chat/${encodeURIComponent(s.id)}"><span class="st st-${s.status}"></span><span class="grow"><span class="t"><span class="name ellipsis">${esc(s.title || '新对话')}</span>${tag}</span>${desc ? `<span class="desc ellipsis">${esc(desc)}</span>` : ''}</span></a></li>`;
+  const av = s.status === 'running' ? `<span class="av running">${IC.term}<span class="ring"></span></span>`
+    : s.status === 'waiting' ? `<span class="av waiting">${IC.alert}</span>`
+    : `<span class="av">${IC.bubble}</span>`;
+  const pv = s.status === 'waiting' ? `等你允许：${s.waiting}` : s.preview || (s.status === 'running' ? '正在回复…' : '');
+  const pill = s.status === 'waiting' ? '<span class="pill waiting">等你授权</span>' : s.status === 'running' ? '<span class="pill running">回复中</span>' : '';
+  return `<a class="card" href="#chat/${encodeURIComponent(s.id)}">${av}<span class="grow"><span class="t"><span class="name ellipsis">${esc(s.title || '新对话')}</span><span class="when">${esc(when(s.updatedAt))}</span></span>${pv ? `<span class="pv">${esc(pv)}</span>` : ''}${pill}</span></a>`;
+}
+/** 列表分组：进行中（回复中 / 等授权）置顶，其余按今天 / 昨天 / 更早。 */
+function sessGroup(s) {
+  if (s.status !== 'idle') return '进行中';
+  const d = new Date(s.updatedAt);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  if (d >= today) return '今天';
+  if (d >= today - 86400000) return '昨天';
+  return '更早';
 }
 function when(ms) {
   const d = new Date(ms);
@@ -287,7 +317,7 @@ function when(ms) {
   if (d.toDateString() === now.toDateString()) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   const y = new Date(now);
   y.setDate(now.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) return '昨天';
+  if (d.toDateString() === y.toDateString()) return `昨天 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}月${d.getDate()}日`;
   return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
 }
@@ -297,18 +327,24 @@ const projectName = (p) => (p && p !== home ? p.split('/').filter(Boolean).pop()
 function paintHome() {
   paintConn();
   if (!state) { $('#home-body').innerHTML = '<div class="empty">正在连接…</div>'; return; }
+  const all = state.sessions || [];
   $('#home-project').textContent = projectName(state.project);
-  $('#home-path').textContent = shortPath(state.project);
-  const list = state.sessions || [];
-  const waiting = list.filter((s) => s.status === 'waiting');
-  const rest = list.filter((s) => s.status !== 'waiting');
+  $('#home-path').textContent = `${shortPath(state.project)} · ${all.length} 个会话`;
+  const kw = $('#search').value.trim().toLowerCase();
+  const list = kw ? all.filter((s) => `${s.title} ${s.preview || ''}`.toLowerCase().includes(kw)) : all;
+  const order = ['进行中', '今天', '昨天', '更早'];
+  const groups = new Map(order.map((g) => [g, []]));
+  for (const s of list) groups.get(sessGroup(s)).push(s);
+  // 进行中里等授权的排前面
+  groups.get('进行中').sort((a, b) => (a.status === 'waiting' ? 0 : 1) - (b.status === 'waiting' ? 0 : 1));
   let html = '';
-  if (waiting.length) html += `<div class="group">等你处理</div><ul class="list">${waiting.map(sessRow).join('')}</ul>`;
-  if (rest.length) html += `<div class="group">最近</div><ul class="list">${rest.map(sessRow).join('')}</ul>`;
-  if (!list.length) html += '<div class="empty">这个目录还没有会话<br>点右上角新建一个</div>';
-  html += '<div style="height:24px"></div>';
+  for (const [g, items] of groups) if (items.length) html += `<div class="grp">${g}</div>${items.map(sessRow).join('')}`;
+  if (!all.length) html += '<div class="empty">这个目录还没有会话<br>点右下角「新会话」开始</div>';
+  else if (!list.length) html += '<div class="empty">没有匹配的会话</div>';
+  html += '<div style="height:96px"></div>';
   $('#home-body').innerHTML = html;
 }
+$('#search').addEventListener('input', () => paintHome());
 $('#refresh-btn').addEventListener('click', () => { refreshSessions(); toast('已刷新'); });
 
 // ------------------------------------------------------------------ 切换项目（工作目录）

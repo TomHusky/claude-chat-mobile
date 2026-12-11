@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -32,6 +33,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var webView: WebView
     private lateinit var ssh: SshBridge
+    private lateinit var root: FrameLayout
 
     private val startUrl: String
         get() = BuildConfig.DEV_URL.ifEmpty { "https://$ASSET_HOST/assets/index.html" }
@@ -39,11 +41,9 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // targetSdk 35 起系统强制全面屏绘制，这里显式开启并把系统栏图标设为浅色
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-        )
+        // 上次选的主题（深色 / 浅色纸张），启动时就用上，避免先闪一下别的底色
+        val light = getSharedPreferences(UI_PREFS, MODE_PRIVATE).getBoolean("light", false)
+        applySystemBars(light)
 
         val assetLoader = WebViewAssetLoader.Builder()
             .setDomain(ASSET_HOST)
@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
             .build()
 
         webView = WebView(this).apply {
-            setBackgroundColor(BG)
+            setBackgroundColor(bgOf(light))
             overScrollMode = WebView.OVER_SCROLL_NEVER
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
             webChromeClient = WebChromeClient()
             ssh = SshBridge(this@MainActivity, this)
             addJavascriptInterface(ssh, "CCMNative")
+            addJavascriptInterface(UiBridge(), "CCMUi")
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(
                     view: WebView,
@@ -84,8 +85,8 @@ class MainActivity : ComponentActivity() {
         }
 
         // WebView 本身不认 padding，所以套一层容器，由容器让出系统栏和键盘的位置
-        val root = FrameLayout(this).apply {
-            setBackgroundColor(BG)
+        root = FrameLayout(this).apply {
+            setBackgroundColor(bgOf(light))
             addView(
                 webView,
                 FrameLayout.LayoutParams(
@@ -147,8 +148,32 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    /** targetSdk 35 起系统强制全面屏绘制；系统栏透明，图标颜色跟随主题。 */
+    private fun applySystemBars(light: Boolean) {
+        val style = if (light) {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+    }
+
+    /** 页面切换主题时调用：系统栏图标、让出系统栏那一圈的底色跟着变。 */
+    inner class UiBridge {
+        @JavascriptInterface
+        fun setTheme(light: Boolean) {
+            runOnUiThread {
+                getSharedPreferences(UI_PREFS, MODE_PRIVATE).edit().putBoolean("light", light).apply()
+                applySystemBars(light)
+                root.setBackgroundColor(bgOf(light))
+                webView.setBackgroundColor(bgOf(light))
+            }
+        }
+    }
+
     private companion object {
         const val ASSET_HOST = WebViewAssetLoader.DEFAULT_DOMAIN
-        val BG = Color.parseColor("#111214")
+        const val UI_PREFS = "ui"
+        fun bgOf(light: Boolean): Int = Color.parseColor(if (light) "#F5F0E4" else "#111214")
     }
 }

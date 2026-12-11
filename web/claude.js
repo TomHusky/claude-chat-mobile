@@ -67,16 +67,15 @@ class ClaudeProc {
   setModel(model) { return this.control({ subtype: 'set_model', model: model || undefined }); }
   setPermissionMode(mode) { return this.control({ subtype: 'set_permission_mode', mode }); }
 
-  /** 答复授权。suggestionId 形如 sugg:0，对应 CLI 给的「总是允许」之类选项。 */
-  respond(requestId, behavior, suggestionId) {
+  /** 答复授权。remember=true 时一并应用 CLI 给的全部「总是允许」建议（管道里每段命令各一条，合起来才是这条命令）。 */
+  respond(requestId, behavior, remember) {
     const ask = this.asks.get(requestId);
     if (!ask) return;
     this.asks.delete(requestId);
     let response;
     if (behavior === 'allow') {
       response = { behavior: 'allow', updatedInput: ask.input };
-      const idx = suggestionId ? Number(String(suggestionId).replace('sugg:', '')) : -1;
-      if (idx >= 0 && ask.suggestions[idx]) response.updatedPermissions = [ask.suggestions[idx]];
+      if (remember && ask.suggestions.length) response.updatedPermissions = ask.suggestions;
     } else {
       response = { behavior: 'deny', message: '用户在手机上拒绝了这次操作' };
     }
@@ -142,7 +141,7 @@ class ClaudeProc {
             displayName: req.display_name,
             input: req.input || {},
             description: req.description,
-            suggestions: suggestions.map((s, i) => ({ id: `sugg:${i}`, label: suggestionLabel(s) })).filter((s) => s.label),
+            always: describeAlways(suggestions),
           });
         } else {
           // hook_callback 等没注册过的请求：直接放行，别让 CLI 干等
@@ -210,10 +209,26 @@ class ClaudeProc {
   }
 }
 
-function suggestionLabel(s) {
-  if (s.type === 'setMode' && s.mode) return `本会话总是允许（${s.mode}）`;
-  if (s.type === 'addRules') return '总是允许此类操作';
-  return '';
+/**
+ * 把 CLI 的 permission_suggestions 合成一个「以后不再询问」选项的说明：
+ * { rules: ['uptime', 'top', …], mode: 'acceptEdits' | undefined }；没有可记住的返回 null。
+ */
+function describeAlways(suggestions) {
+  const rules = [];
+  let mode;
+  for (const s of suggestions || []) {
+    if (s.type === 'addRules' || s.type === 'replaceRules') {
+      for (const r of s.rules || []) {
+        const name = r.ruleContent ? String(r.ruleContent).replace(/:\*$|\s\*$/, '') : r.toolName;
+        if (name && !rules.includes(name)) rules.push(name);
+      }
+    } else if (s.type === 'addDirectories') {
+      for (const d of s.directories || []) if (!rules.includes(d)) rules.push(d);
+    } else if (s.type === 'setMode' && s.mode) {
+      mode = s.mode;
+    }
+  }
+  return rules.length || mode ? { rules, mode } : null;
 }
 
 /** 生成会话 id（新会话用 --session-id 指定，CLI 沿用这个 id）。 */

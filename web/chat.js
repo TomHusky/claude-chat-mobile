@@ -39,6 +39,7 @@ async function loadSession(sid, quiet) {
     omitted: keep?.omitted || 0,
     ctxPct: keep?.ctxPct,
     queue: keep?.queue || [],
+    anchor: keep?.anchor || null,
   };
   paintChatMeta();
   if (!keep) $('#msgs').innerHTML = '<div class="empty">正在加载…</div>';
@@ -216,6 +217,7 @@ function flush() {
     t.el.innerHTML = turnHtml(t);
   }
   dirty.clear();
+  fitTail();
   if (stick) scrollBottom();
 }
 function renderAll(toBottom) {
@@ -231,11 +233,31 @@ function renderAll(toBottom) {
     t.el = el;
     box.appendChild(el);
   }
+  box.insertAdjacentHTML('beforeend', '<div class="tail"></div>');
+  fitTail();
   if (toBottom !== false) scrollBottom();
 }
 const scroller = () => $('#chat-scroll');
 const nearBottom = () => { const s = scroller(); return s.scrollHeight - s.scrollTop - s.clientHeight < 120; };
 const scrollBottom = () => { const s = scroller(); s.scrollTop = s.scrollHeight; };
+
+// 刚发出的那条消息（cur.anchor）要能滚到屏幕顶部：在末尾垫一段占位，内容长过一屏后占位归零
+function fitTail() {
+  const tail = $('#msgs .tail');
+  if (!tail) return;
+  const me = cur?.anchor?.el?.isConnected && cur.anchor.el.querySelector('.me');
+  if (!me) { tail.style.height = '0px'; return; }
+  const sc = scroller();
+  const top = me.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+  const contentEnd = tail.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+  tail.style.height = Math.max(0, sc.clientHeight - (contentEnd - top) - 16 - 12) + 'px';
+}
+scroller().addEventListener('scroll', () => {
+  const s = scroller();
+  $('#jump').hidden = s.scrollHeight - s.scrollTop - s.clientHeight < 240;
+}, { passive: true });
+$('#jump').addEventListener('click', () => scroller().scrollTo({ top: scroller().scrollHeight, behavior: 'smooth' }));
+window.addEventListener('resize', () => { if (cur) { const stick = nearBottom(); fitTail(); if (stick) scrollBottom(); } });
 
 function turnHtml(t) {
   if (t.divider) return `<div class="divider">${esc(t.divider)}</div>`;
@@ -399,9 +421,11 @@ async function sendText(text) {
   const t = newTurn(text);
   t.localPending = true;
   cur.turns.push(t);
+  cur.anchor = t;
   cur.busy = true;
   paintComposer();
-  renderAll();
+  renderAll(false);
+  scroller().scrollTo({ top: scroller().scrollHeight, behavior: 'smooth' });
   try {
     const isNew = !cur.sid;
     if (isNew) {
@@ -438,6 +462,7 @@ let verFamily = null;
 function openSheet(kind, html) {
   sheetKind = kind;
   const sh = $('#sheet');
+  sh.classList.toggle('ask', kind === 'ask' && !html.includes('data-answer'));
   sh.innerHTML = '<div class="grab"></div>' + html;
   sh.hidden = false;
   $('#backdrop').hidden = false;
@@ -491,33 +516,53 @@ async function setConfig(body, okMsg) {
 $('#model-chip').addEventListener('click', () => { verFamily = null; openModels(); });
 $('#mode-chip').addEventListener('click', openModes);
 
+const MODE_SHORT = { acceptEdits: '自动接受文件修改', plan: '规划模式', bypassPermissions: '绕过权限', auto: 'Auto 模式', default: '发送前确认' };
+let askRemember = false;
 function openAsk(req) {
   if (req.toolName === 'AskUserQuestion') { openQuestion(req); return; }
   const i = req.input || {};
-  let title = `Claude 请求使用 ${req.displayName || req.toolName}`;
+  let tag = `使用 ${req.displayName || req.toolName}`;
   let icon = IC.term;
+  let desc = req.description || '';
   let body = '';
+  const code = (txt) => {
+    const t = String(txt ?? '').slice(0, 6000);
+    const long = t.split('\n').length > 3 || t.length > 120;
+    return `<div class="cmd${long ? ' clip' : ''}"><pre>${esc(t)}</pre>${long ? '<button class="more" data-act="more">展开</button>' : ''}</div>`;
+  };
   if (req.toolName === 'Bash') {
-    title = 'Claude 请求运行命令';
-    body += `<pre class="ask-pre">${esc(i.command || '')}</pre>`;
-    if (i.description) body += `<div class="kv"><span>说明</span><span>${esc(i.description)}</span></div>`;
+    tag = '运行命令';
+    desc = i.description || desc;
+    body = code(i.command || '');
   } else if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(req.toolName)) {
-    title = req.toolName === 'Write' ? 'Claude 请求写入文件' : 'Claude 请求修改文件';
+    tag = req.toolName === 'Write' ? '写入文件' : '修改文件';
     icon = IC.pen;
-    body += `<div class="kv"><span>文件</span><span style="font-family:var(--mono);font-size:12px">${esc(i.file_path || i.notebook_path || '')}</span></div>`;
+    const file = i.file_path || i.notebook_path || '';
+    desc = desc || baseName(file);
     const preview = req.toolName === 'Write' ? i.content
       : i.old_string != null ? `- ${String(i.old_string).split('\n').join('\n- ')}\n+ ${String(i.new_string ?? '').split('\n').join('\n+ ')}`
       : Array.isArray(i.edits) ? `${i.edits.length} 处修改` : '';
-    if (preview) body += `<pre class="ask-pre">${esc(String(preview).slice(0, 3000))}</pre>`;
+    body = `<div class="ask-file">${esc(file)}</div>` + (preview ? code(preview) : '');
   } else {
-    const txt = i.url || i.query || i.pattern || JSON.stringify(i, null, 2);
-    body += `<pre class="ask-pre">${esc(String(txt).slice(0, 3000))}</pre>`;
+    body = code(i.url || i.query || i.pattern || JSON.stringify(i, null, 2));
   }
-  if (req.description && req.toolName !== 'Bash') body += `<div class="kv"><span>说明</span><span>${esc(req.description)}</span></div>`;
-  const sugg = (req.suggestions || []).map((s) => `<button class="link-btn" data-allow="${esc(s.id)}">${esc(s.label)}</button>`).join('');
-  openSheet('ask', `<div style="display:flex;align-items:center;gap:12px"><div class="badge">${icon}</div><div class="grow"><h2>${esc(title)}</h2><div class="sub ellipsis">${esc(cur?.title || '')}</div></div></div>${body}
-    <div class="row2"><button class="btn" data-deny>拒绝</button><button class="btn primary" data-allow="">允许</button></div>${sugg}
-    <button class="link-btn" data-act="later">稍后处理</button>`);
+  askRemember = false;
+  const al = req.always;
+  let always = '';
+  if (al) {
+    let text;
+    if (al.rules.length) {
+      const shown = al.rules.slice(0, 3).map((r) => `<code>${esc(r)}</code>`).join(' ');
+      const unit = req.toolName === 'Bash' ? '条命令' : '项';
+      text = `以后不再询问 ${shown}${al.rules.length > 3 ? ` 等 ${al.rules.length} ${unit}` : ''}`;
+    } else {
+      text = `本会话切换到「${esc(MODE_SHORT[al.mode] || al.mode)}」，不再逐个询问`;
+    }
+    always = `<button class="always" data-act="remember" role="checkbox" aria-checked="false"><span class="box"></span><span class="nm">${text}</span></button>`;
+  }
+  openSheet('ask', `<div class="ask-h"><span class="ask-tag">${icon.replace(/width="20" height="20"/, 'width="12" height="12"').replace(/stroke-width="2"/, 'stroke-width="2.6"')}${esc(tag)}</span><span class="ellipsis">${esc(cur?.title || '')}</span><button class="ask-x" data-act="later" aria-label="稍后处理">${IC.close.replace(/width="20" height="20"/, 'width="16" height="16"')}</button></div>
+    ${desc ? `<div class="ask-desc">${esc(desc)}</div>` : ''}${body}${always}
+    <div class="ask-btns"><button class="btn" data-deny>拒绝</button><button class="btn primary" data-allow>允许</button></div>`);
 }
 function openQuestion(req) {
   const qs = (req.input && req.input.questions) || [];
@@ -539,6 +584,18 @@ $('#sheet').addEventListener('click', async (e) => {
   const act = el.dataset.act;
   if (act === 'close' || act === 'later') { closeSheet(); return; }
   if (act === 'back') { verFamily = null; openModels(); return; }
+  if (act === 'more') {
+    const box = el.closest('.cmd');
+    box.classList.toggle('open');
+    el.textContent = box.classList.contains('open') ? '收起' : '展开';
+    return;
+  }
+  if (act === 'remember') {
+    askRemember = !askRemember;
+    el.setAttribute('aria-checked', String(askRemember));
+    el.querySelector('.box').innerHTML = askRemember ? IC.check : '';
+    return;
+  }
   if (sheetKind === 'project') {
     if (el.dataset.project) await switchProject(el.dataset.project);
     else if (act === 'custom-dir') await switchProject($('#custom-dir').value);
@@ -585,8 +642,8 @@ $('#sheet').addEventListener('click', async (e) => {
   try {
     if (el.hasAttribute('data-deny')) {
       p.respond(req.requestId, 'deny');
-    } else if (el.dataset.allow != null) {
-      p.respond(req.requestId, 'allow', el.dataset.allow || undefined);
+    } else if (el.hasAttribute('data-allow')) {
+      p.respond(req.requestId, 'allow', askRemember);
     } else if (el.hasAttribute('data-skip')) {
       p.answer(req.requestId, {});
     } else if (el.hasAttribute('data-answer') && question) {
