@@ -37,8 +37,14 @@ import java.util.concurrent.atomic.AtomicInteger
  *   连接断开时推 {type: disconnected, error}
  *
  * 主机指纹：第一次连接时记下（SharedPreferences），之后指纹不一致就拒绝连接。
+ *
+ * 连接期间开着 KeepAliveService（前台服务），APP 在后台时进程不被冻结、连接不断。
  */
-class SshBridge(context: Context, private val webView: WebView) {
+class SshBridge(
+    private val context: Context,
+    private val webView: WebView,
+    private val onConnected: () -> Unit = {},
+) {
 
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newCachedThreadPool()
@@ -49,6 +55,7 @@ class SshBridge(context: Context, private val webView: WebView) {
 
     @Volatile private var session: Session? = null
     @Volatile private var closed = false
+    @Volatile private var label = ""
 
     private class Proc(val channel: ChannelExec, val stdin: OutputStream)
 
@@ -81,6 +88,7 @@ class SshBridge(context: Context, private val webView: WebView) {
             }
             "disconnect" -> {
                 closeSession()
+                KeepAliveService.stop(context)
                 send(JSONObject().put("id", id).put("ok", true))
             }
             "forgetHost" -> {
@@ -138,6 +146,9 @@ class SshBridge(context: Context, private val webView: WebView) {
         if (known == null) hostKeys.edit().putString(id, "${hk.type} ${hk.key}").apply()
         session = s
         closed = false
+        label = "$user@$host"
+        KeepAliveService.start(context, "已连接 $label")
+        main.post { onConnected() }
         watch(s)
         return "${hk.type} ${hk.getFingerPrint(jsch)}"
     }
@@ -149,6 +160,8 @@ class SshBridge(context: Context, private val webView: WebView) {
                 if (!s.isConnected) {
                     session = null
                     killAll()
+                    // 前台服务先留着：页面会自动重连，重连成功后更新通知文字
+                    KeepAliveService.start(context, "连接中断，正在重连 $label…")
                     send(JSONObject().put("type", "disconnected").put("error", "SSH 连接已断开"))
                     return@execute
                 }
@@ -233,6 +246,7 @@ class SshBridge(context: Context, private val webView: WebView) {
     fun close() {
         closed = true
         closeSession()
+        KeepAliveService.stop(context)
         io.shutdownNow()
         writer.shutdownNow()
     }

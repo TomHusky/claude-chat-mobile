@@ -329,38 +329,101 @@ $('#msgs').addEventListener('click', (e) => {
   if (t) setTimeout(() => { t.open = d.open; }, 0);
 });
 
-// 极简 Markdown：先抽出代码块并转义，再处理行内代码 / 粗体 / 链接 / 标题 / 列表 / 引用
+// 轻量 Markdown：代码块、表格、标题、列表（含嵌套 / 任务）、引用、分隔线；行内代码、粗体、斜体、删除线、链接。
+// 先抽出代码块并转义整段，再逐行识别块级结构；行内代码先占位，里面的 * _ | 不会被当成格式。
 function md(src) {
   const blocks = [];
-  let s = String(src).replace(/```[^\n]*\n([\s\S]*?)(?:```|$)/g, (_, code) => { blocks.push(code.replace(/\n$/, '')); return `\u0000${blocks.length - 1}\u0000`; });
+  let s = String(src).replace(/(^|\n)[ \t]*(```|~~~)[^\n]*\n([\s\S]*?)(?:\n[ \t]*\2[ \t]*(?=\n|$)|$)/g, (_, pre, _f, code) => { blocks.push(code); return `${pre}\u0000${blocks.length - 1}\u0000`; });
   s = esc(s);
-  const inline = (x) => x
-    .replace(/`([^`\n]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
-    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s"]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  const inline = (x) => {
+    const codes = [];
+    return x
+      .replace(/`([^`\n]+)`/g, (_, c) => { codes.push(c); return `\u0001${codes.length - 1}\u0001`; })
+      .replace(/\*\*([^*\n]+?)\*\*|__([^_\n]+?)__/g, (_, a, b) => `<b>${a || b}</b>`)
+      .replace(/(^|[^*\w])\*([^*\s][^*\n]*?)\*(?!\*)/g, '$1<i>$2</i>')
+      .replace(/(^|[^_\w])_([^_\s][^_\n]*?)_(?![_\w])/g, '$1<i>$2</i>')
+      .replace(/~~([^~\n]+)~~/g, '<s>$1</s>')
+      .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s"]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+      .replace(/(^|[\s(（])(https?:\/\/[^\s<)）]+[^\s<)）.,;:!?。，；：！？'"])/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>')
+      .replace(/\u0001(\d+)\u0001/g, (_, i) => `<code>${codes[+i]}</code>`);
+  };
+  // 表格行按 | 切分：行内代码里的 | 和 \| 不算分隔
+  const cells = (line) => {
+    let t = line.trim();
+    if (t.startsWith('|')) t = t.slice(1);
+    if (t.endsWith('|') && !t.endsWith('\\|')) t = t.slice(0, -1);
+    const out = [];
+    let cell = '';
+    let inCode = false;
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i];
+      if (c === '\\' && t[i + 1] === '|') { cell += '|'; i++; continue; }
+      if (c === '`') inCode = !inCode;
+      if (c === '|' && !inCode) { out.push(cell.trim()); cell = ''; continue; }
+      cell += c;
+    }
+    out.push(cell.trim());
+    return out;
+  };
+  const isSep = (line) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line) && line.includes('-');
   const out = [];
-  let list = null;
   let para = [];
-  const endList = () => { if (list) { out.push(`<${list.tag}>${list.items.map((i) => `<li>${inline(i)}</li>`).join('')}</${list.tag}>`); list = null; } };
+  let lists = []; // 嵌套列表栈：{ tag, indent, items: [html] }
   const endPara = () => { if (para.length) { out.push(`<p>${para.map(inline).join('<br>')}</p>`); para = []; } };
-  for (const line of s.split('\n')) {
+  const closeList = () => {
+    const l = lists.pop();
+    const html = `<${l.tag}>${l.items.map((i) => `<li>${i}</li>`).join('')}</${l.tag}>`;
+    if (lists.length) { const p = lists[lists.length - 1]; p.items[p.items.length - 1] += html; } else out.push(html);
+  };
+  const endList = () => { while (lists.length) closeList(); };
+  const lines = s.split('\n');
+  for (let n = 0; n < lines.length; n++) {
+    const line = lines[n];
     const code = /^\u0000(\d+)\u0000$/.exec(line.trim());
     if (code) { endPara(); endList(); out.push(`<pre><code>${esc(blocks[+code[1]])}</code></pre>`); continue; }
-    const h = /^#{1,6}\s+(.*)$/.exec(line);
-    if (h) { endPara(); endList(); out.push(`<h4>${inline(h[1])}</h4>`); continue; }
-    const ul = /^\s*[-*]\s+(.*)$/.exec(line);
-    const ol = /^\s*\d+[.)]\s+(.*)$/.exec(line);
-    if (ul || ol) {
-      endPara();
-      const tag = ul ? 'ul' : 'ol';
-      if (list && list.tag !== tag) endList();
-      if (!list) list = { tag, items: [] };
-      list.items.push((ul || ol)[1]);
+    // 表格：表头行 + 分隔行（|---|:--:|）
+    if (line.includes('|') && n + 1 < lines.length && isSep(lines[n + 1])) {
+      endPara(); endList();
+      const head = cells(line);
+      const align = cells(lines[n + 1]).map((c) => (/^:-+:$/.test(c) ? 'center' : /^-+:$/.test(c) ? 'right' : ''));
+      const td = (tag, c, i) => `<${tag}${align[i] ? ` style="text-align:${align[i]}"` : ''}>${inline(c)}</${tag}>`;
+      let rows = '';
+      n += 2;
+      for (; n < lines.length && lines[n].includes('|') && lines[n].trim(); n++) {
+        const r = cells(lines[n]);
+        rows += `<tr>${head.map((_, i) => td('td', r[i] ?? '', i)).join('')}</tr>`;
+      }
+      n--;
+      out.push(`<div class="tbl"><table><thead><tr>${head.map((c, i) => td('th', c, i)).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`);
       continue;
     }
-    const q = /^&gt;\s?(.*)$/.exec(line);
-    if (q) { endPara(); endList(); out.push(`<blockquote>${inline(q[1])}</blockquote>`); continue; }
+    const h = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
+    if (h) { endPara(); endList(); out.push(`<h4 class="h${Math.min(h[1].length, 3)}">${inline(h[2])}</h4>`); continue; }
+    if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) { endPara(); endList(); out.push('<hr>'); continue; }
+    const li = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(line);
+    if (li) {
+      endPara();
+      const indent = li[1].replace(/\t/g, '    ').length;
+      const tag = /\d/.test(li[2]) ? 'ol' : 'ul';
+      while (lists.length && indent < lists[lists.length - 1].indent) closeList();
+      let top = lists[lists.length - 1];
+      if (top && indent === top.indent && top.tag !== tag) { closeList(); top = lists[lists.length - 1]; }
+      if (!top || indent > top.indent) { lists.push({ tag, indent, items: [] }); top = lists[lists.length - 1]; }
+      const task = /^\[([ xX])\]\s+(.*)$/.exec(li[3]);
+      top.items.push(task ? `<span class="task${task[1] === ' ' ? '' : ' done'}"></span>${inline(task[2])}` : inline(li[3]));
+      continue;
+    }
+    const q = /^\s*&gt;\s?(.*)$/.exec(line);
+    if (q) {
+      endPara(); endList();
+      const prev = out[out.length - 1];
+      if (prev && prev.startsWith('<blockquote>')) out[out.length - 1] = prev.replace(/<\/blockquote>$/, `<br>${inline(q[1])}</blockquote>`);
+      else out.push(`<blockquote>${inline(q[1])}</blockquote>`);
+      continue;
+    }
     if (!line.trim()) { endPara(); endList(); continue; }
+    // 列表项的续行（缩进的普通文字）接到上一项里
+    if (lists.length && /^\s{2,}\S/.test(line)) { const t = lists[lists.length - 1]; t.items[t.items.length - 1] += '<br>' + inline(line.trim()); continue; }
     endList();
     para.push(line);
   }

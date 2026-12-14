@@ -230,6 +230,7 @@ $('#disconnect-btn').addEventListener('click', () => {
 });
 
 function paintConn() {
+  syncStatus();
   const label = ssh ? `${ssh.user}@${ssh.host}${ssh.hop && HOP ? ' → ' + hopLabel(HOP) : ''}` : '远端';
   $('#conn-dot').classList.toggle('off', !online);
   $('#conn-text').textContent = online ? label : `${label} · 重连中…`;
@@ -264,6 +265,7 @@ function rebuildState() {
     if (p?.pending) s.waiting = describeAsk(p.pending);
   }
   state = { host: ssh?.host || '', project: prefs.project, model: prefs.model, permissionMode: prefs.permissionMode, sessions: list };
+  syncStatus();
   paintHome();
   paintChatMeta();
 }
@@ -309,10 +311,47 @@ async function procFor(sid, isNew, firstText) {
 }
 function onProcEvent(p, e) {
   if (e.kind === 'exit') { if (procs.get(p.sessionId) === p) procs.delete(p.sessionId); touch(); return; }
+  alertInBackground(p, e);
   onSessionEvent(p.sessionId, e);
   if (e.kind === 'busy' || e.kind === 'permission_request' || e.kind === 'permission_resolved') touch();
   if (e.kind === 'result') setTimeout(refreshSessions, 800); // 新会话的标题、时间
 }
+
+// ------------------------------------------------------------------ APP 在后台：常驻通知文字 + 提醒
+const Ui = window.CCMUi || null;
+const titleOf = (sid) => state?.sessions?.find((s) => s.id === sid)?.title || procs.get(sid)?.title || '会话';
+function alertInBackground(p, e) {
+  if (!Ui) return;
+  const sid = p.sessionId;
+  try {
+    if (e.kind === 'permission_request') Ui.notify(sid, `等你授权 · ${titleOf(sid)}`, describeAsk(e));
+    else if (e.kind === 'permission_resolved') Ui.clearNotify(sid);
+    else if (e.kind === 'result' && document.hidden) Ui.notify(sid, `回复完成 · ${titleOf(sid)}`, e.isError ? '这一轮出错了，点开查看' : '点开查看回复');
+  } catch {}
+}
+let lastStatus = '';
+function syncStatus() {
+  if (!Ui || !ssh) return;
+  const label = `${ssh.user}@${ssh.host}`;
+  const list = [...procs.values()];
+  const waiting = list.filter((p) => p.pending).length;
+  const running = list.filter((p) => p.busy && !p.pending).length;
+  const text = !online ? `连接中断，正在重连 ${label}…`
+    : [`已连接 ${label}`, running ? `${running} 个会话回复中` : '', waiting ? `${waiting} 个等你授权` : ''].filter(Boolean).join(' · ');
+  if (text === lastStatus) return;
+  lastStatus = text;
+  try { Ui.setStatus(text); } catch {}
+}
+// 回到前台：后台期间连接可能已经悄悄断了（进程被冻结时察觉不到），探一下，不通就按断线处理
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || !online || !ssh) return;
+  const alive = await Promise.race([
+    Native.exec('true').then(() => true, () => false),
+    new Promise((r) => setTimeout(() => r(false), 6000)),
+  ]);
+  if (!alive && online) Native.onDisconnect('连接已断开');
+  else if (cur?.sid) try { Ui?.clearNotify(cur.sid); } catch {}
+});
 
 function sessRow(s) {
   const av = s.status === 'running' ? `<span class="av running">${IC.term}<span class="ring"></span></span>`

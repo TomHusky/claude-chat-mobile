@@ -1,10 +1,18 @@
 package com.claudecopilot.mobile
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -57,7 +65,7 @@ class MainActivity : ComponentActivity() {
             settings.domStorageEnabled = true
             // 没有 WebChromeClient 时 confirm()/alert() 会被静默吞掉（断开连接、绕过权限都要确认）
             webChromeClient = WebChromeClient()
-            ssh = SshBridge(this@MainActivity, this)
+            ssh = SshBridge(this@MainActivity, this) { askKeepAlivePermissions() }
             addJavascriptInterface(ssh, "CCMNative")
             addJavascriptInterface(UiBridge(), "CCMUi")
             webViewClient = object : WebViewClient() {
@@ -133,10 +141,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        visible = true
         webView.onResume()
     }
 
     override fun onPause() {
+        visible = false
         webView.onPause()
         super.onPause()
     }
@@ -158,8 +168,66 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
     }
 
-    /** 页面切换主题时调用：系统栏图标、让出系统栏那一圈的底色跟着变。 */
+    @Volatile private var visible = false
+
+    /**
+     * 第一次连上时要两样权限，后台才保得住连接：
+     * 通知（Android 13+，前台服务的常驻通知和「等你授权」提醒都要）、忽略电池优化（不然锁屏后系统照样断网）。
+     * 各只问一次，拒绝了就不再打扰。
+     */
+    private fun askKeepAlivePermissions() {
+        val prefs = getSharedPreferences(UI_PREFS, MODE_PRIVATE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !prefs.getBoolean("askedNotify", false)
+        ) {
+            prefs.edit().putBoolean("askedNotify", true).apply()
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+            return // 一次只弹一个；电池优化下次连接时再问
+        }
+        val pm = getSystemService(PowerManager::class.java)
+        if (!pm.isIgnoringBatteryOptimizations(packageName) && !prefs.getBoolean("askedBattery", false)) {
+            prefs.edit().putBoolean("askedBattery", true).apply()
+            try {
+                @SuppressLint("BatteryLife")
+                val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+                startActivity(i)
+            } catch (_: ActivityNotFoundException) {
+            }
+        }
+    }
+
+    /** 页面调用：主题、常驻通知文字、后台提醒。 */
     inner class UiBridge {
+        /** 常驻通知的文字，如「已连接 u@h · 2 个会话回复中」。 */
+        @JavascriptInterface
+        fun setStatus(text: String) {
+            if (KeepAliveService.running) KeepAliveService.start(this@MainActivity, text)
+        }
+
+        /** APP 不在前台时弹提醒（等你授权、回复完成）；在前台时页面自己会显示，不重复提醒。 */
+        @JavascriptInterface
+        fun notify(key: String, title: String, body: String) {
+            if (visible) return
+            KeepAliveService.ensureChannels(this@MainActivity)
+            val n = Notification.Builder(this@MainActivity, KeepAliveService.CHANNEL_ALERT)
+                .setSmallIcon(R.drawable.ic_stat_connected)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(Notification.BigTextStyle().bigText(body))
+                .setContentIntent(KeepAliveService.openAppIntent(this@MainActivity))
+                .setAutoCancel(true)
+                .build()
+            getSystemService(NotificationManager::class.java).notify(key, 2, n)
+        }
+
+        /** 清掉某个会话的提醒（已在 APP 里处理过）。 */
+        @JavascriptInterface
+        fun clearNotify(key: String) {
+            getSystemService(NotificationManager::class.java).cancel(key, 2)
+        }
+
+        /** 页面切换主题时调用：系统栏图标、让出系统栏那一圈的底色跟着变。 */
         @JavascriptInterface
         fun setTheme(light: Boolean) {
             runOnUiThread {
