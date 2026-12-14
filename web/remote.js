@@ -22,8 +22,107 @@ case "\${SHELL##*/}" in
     ;;
 esac
 `;
-const loginCmd = (cwd, argv) => ['/bin/sh', '-c', LOGIN, 'claude-mobile', cwd || '', ...argv].map(q).join(' ');
-const shScript = (script, ...args) => ['/bin/sh', '-c', script, 'sh', ...args].map(q).join(' ');
+// ------------------------------------------------------------------ 中转（可选）
+// 有些机器只能从登录的这台电脑上访问（比如本机虚拟机的 127.0.0.1:52337）。配置了中转时，
+// 所有远端命令都改成「在这台电脑上用 ssh 再执行一次」，claude 和会话都在跳过去的那台机器上。
+// 私钥留在电脑上，手机不用保存。解析规则与 ClaudeCopilot 插件的「SSH 主机」设置一致。
+const HOP_HINT = '中转命令要写成 ssh [参数] user@host 的形式，例如 ssh -p 52337 -i ~/key luowenjie@127.0.0.1';
+// 能在本机执行命令的选项（ProxyCommand、LocalCommand 等）一律不接受
+const HOP_OPTIONS = new Map([
+  'Port', 'User', 'HostName', 'IdentityFile', 'IdentitiesOnly', 'CertificateFile', 'UserKnownHostsFile',
+  'GlobalKnownHostsFile', 'StrictHostKeyChecking', 'ForwardAgent', 'ProxyJump', 'PreferredAuthentications',
+  'PubkeyAuthentication', 'PasswordAuthentication', 'KbdInteractiveAuthentication', 'ConnectTimeout',
+  'ServerAliveInterval', 'ServerAliveCountMax', 'Compression', 'AddressFamily', 'HostKeyAlias', 'LogLevel',
+].map((n) => [n.toLowerCase(), n]));
+
+function splitWords(input) {
+  const words = [];
+  let word = '', quote = '', started = false;
+  for (let i = 0; i < input.length; i++) {
+    const c = input[i];
+    if (quote) {
+      if (c === quote) quote = '';
+      else if (c === '\\' && quote === '"' && /["\\]/.test(input[i + 1] || '')) word += input[++i];
+      else word += c;
+    } else if (c === "'" || c === '"') {
+      quote = c; started = true;
+    } else if (c === '\\' && /^\r?\n/.test(input.slice(i + 1, i + 3))) {
+      i += input[i + 1] === '\r' ? 2 : 1; // 多行粘贴的续行符
+    } else if (c === '\\' && /[\s"'\\]/.test(input[i + 1] || '')) {
+      word += input[++i]; started = true;
+    } else if (/\s/.test(c)) {
+      if (started) { words.push(word); word = ''; started = false; }
+    } else {
+      word += c; started = true;
+    }
+  }
+  if (quote) throw new Error('中转命令里的引号没有配对');
+  if (started) words.push(word);
+  return words;
+}
+const checkPort = (p) => {
+  if (!/^\d{1,5}$/.test(p) || +p < 1 || +p > 65535) throw new Error(`中转端口无效：${p}`);
+  return p;
+};
+
+/** 解析中转命令：ssh -p 52337 -i ~/key -o K=V user@host，也接受 user@host:端口、Host 别名。 */
+function parseHop(input) {
+  const words = splitWords(String(input || '').trim());
+  if (words.length && /(^|[/\\])ssh(\.exe)?$/i.test(words[0])) words.shift();
+  const options = [];
+  let destination = '';
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (!w.startsWith('-') || w === '-') {
+      if (destination) throw new Error(`中转命令里只能有一个主机，多出了「${w}」`);
+      destination = w;
+      continue;
+    }
+    const flag = w.slice(1, 2);
+    if (['4', '6', 'C'].includes(flag) && w.length === 2) { options.push(w); continue; }
+    if (/^-[TtqvAaxXYnN]+$/.test(w)) continue;
+    if (!['p', 'i', 'l', 'J', 'o'].includes(flag)) throw new Error(`中转命令不支持参数 ${w}`);
+    const v = w.length > 2 ? w.slice(2) : words[++i];
+    if (v === undefined) throw new Error(`参数 ${w} 后面缺少值`);
+    if (flag === 'p') options.push('-p', checkPort(v));
+    else if (flag === 'i') options.push('-i', v);
+    else if (flag === 'l') {
+      if (!/^[\w.][\w.-]*$/.test(v)) throw new Error(`中转用户名无效：${v}`);
+      options.push('-l', v);
+    } else if (flag === 'J') {
+      if (!/^[\w.@:[\]%,-]+$/.test(v)) throw new Error(`跳板机地址无效：${v}`);
+      options.push('-J', v);
+    } else {
+      const m = /^([A-Za-z]+)\s*[=\s]\s*(.+)$/.exec(v);
+      const name = m && HOP_OPTIONS.get(m[1].toLowerCase());
+      if (!name || /[\r\n]/.test(m[2])) throw new Error(`中转命令不支持选项 -o ${v}`);
+      options.push('-o', `${name}=${m[2].trim()}`);
+    }
+  }
+  let m = /^ssh:\/\/([^/]+?)\/?$/.exec(destination);
+  if (m) destination = m[1];
+  m = /^(.*?)(\[[^\]]+\]|[^:@[\]]+):(\d+)$/.exec(destination);
+  if (m && !m[1].includes(':')) {
+    destination = m[1] + m[2].replace(/^\[(.*)\]$/, '$1');
+    options.unshift('-p', checkPort(m[3]));
+  }
+  if (!destination || destination.startsWith('@') || !/^[\w.@:[\]%-]+$/.test(destination)) throw new Error(HOP_HINT);
+  return { destination, options };
+}
+const hopLabel = (t) => { const i = t.options.indexOf('-p'); return i >= 0 ? `${t.destination}:${t.options[i + 1]}` : t.destination; };
+
+let HOP = null; // 当前生效的中转（parseHop 的结果），连接前由 app.js 设置
+function viaHop(cmd) {
+  if (!HOP) return cmd;
+  // 插件自己的这几项放在前面：ssh 以先出现的为准，粘贴的命令改不了它们。
+  // 参数全部加引号；-i、IdentityFile、UserKnownHostsFile 里的 ~ 由 ssh 自己展开。
+  return 'ssh ' + ['-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=10',
+    '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=2', ...HOP.options, HOP.destination, cmd]
+    .map((a) => (/^-[A-Za-z0-9]$/.test(a) ? a : q(a))).join(' ');
+}
+
+const loginCmd = (cwd, argv) => viaHop(['/bin/sh', '-c', LOGIN, 'claude-mobile', cwd || '', ...argv].map(q).join(' '));
+const shScript = (script, ...args) => viaHop(['/bin/sh', '-c', script, 'sh', ...args].map(q).join(' '));
 
 // 找到工作目录对应的 transcript 目录（与 CLI 相同：路径里非字母数字都换成 -；软链接两种都试）
 const FIND_DIR = `

@@ -56,7 +56,7 @@ pre{margin:0;font-family:var(--mono);font-size:12px;line-height:1.6;background:v
 .field label{font-size:13px;color:var(--muted-2)}
 .field input{height:50px;border-radius:14px;border:1px solid var(--line-2);background:var(--surface);color:var(--text);font:inherit;font-size:16px;padding:0 14px;outline:none}
 .field input:focus{border-color:var(--accent)}
-.err-line{min-height:20px;font-size:13px;color:var(--bad);line-height:1.5}
+.err-line{min-height:20px;white-space:pre-line;font-size:13px;color:var(--bad);line-height:1.5}
 .guide{margin:0;padding:14px 16px 14px 34px;background:var(--surface);border-radius:14px;font-size:13px;line-height:1.8;color:var(--muted-2)}
 
 /* 会话列表 */
@@ -232,6 +232,12 @@ pre{margin:0;font-family:var(--mono);font-size:12px;line-height:1.6;background:v
     <div class="field">
       <label for="f-claude">claude 路径（可选）</label>
       <input id="f-claude" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="默认 claude；找不到时填完整路径">
+    </div>
+    <button type="button" class="link-btn" id="toggle-hop" style="align-self:flex-start;padding:0">经由这台电脑再连接（虚拟机 / 内网机器）</button>
+    <div class="field" id="hop-box" hidden>
+      <label for="f-hop">在这台电脑上执行的 ssh 命令</label>
+      <textarea id="f-hop" rows="3" spellcheck="false" autocapitalize="off" placeholder="ssh -p 52337 -i ~/key luowenjie@127.0.0.1" style="border-radius:14px;border:1px solid var(--line-2);background:var(--surface);color:var(--text);font:12px/1.5 var(--mono);padding:10px 12px;outline:none;resize:vertical"></textarea>
+      <p style="font-size:12px">原样粘贴能在电脑终端里直接登录的那条 ssh 命令（需免密）。claude 和会话都在跳过去的机器上，上面的「claude 路径」也填那台机器上的。</p>
     </div>
     <div class="err-line" id="connect-err" role="alert"></div>
     <button class="btn primary" id="connect-btn" type="submit">连接</button>

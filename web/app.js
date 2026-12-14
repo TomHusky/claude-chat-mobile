@@ -93,8 +93,11 @@ function fillForm() {
   $('#f-key').value = s.privateKey || '';
   $('#f-claude').value = s.claudePath || DEFAULTS.claudePath;
   $('#key-box').hidden = !s.privateKey;
+  $('#f-hop').value = s.hop || '';
+  $('#hop-box').hidden = !s.hop;
 }
 $('#toggle-key').addEventListener('click', () => { $('#key-box').hidden = !$('#key-box').hidden; });
+$('#toggle-hop').addEventListener('click', () => { $('#hop-box').hidden = !$('#hop-box').hidden; });
 
 $('#connect-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -108,6 +111,8 @@ $('#connect-form').addEventListener('submit', async (e) => {
   if (!user) { errEl.textContent = '请填写用户名'; return; }
   const keepPass = ssh && ssh.host === host && ssh.user === user ? ssh.password : '';
   if (!password && !privateKey && !keepPass) { errEl.textContent = '请填写密码，或者使用私钥'; return; }
+  const hop = $('#hop-box').hidden ? '' : $('#f-hop').value.trim();
+  if (hop) { try { parseHop(hop); } catch (err) { errEl.textContent = err.message; return; } }
   const next = {
     host,
     port: Number($('#f-port').value) || 22,
@@ -116,6 +121,7 @@ $('#connect-form').addEventListener('submit', async (e) => {
     privateKey,
     passphrase: privateKey ? $('#f-pass').value : '',
     claudePath: $('#f-claude').value.trim() || DEFAULTS.claudePath,
+    hop,
   };
   const btn = $('#connect-btn');
   btn.disabled = true;
@@ -144,8 +150,10 @@ async function connect(cfg) {
   if (connecting) return connecting;
   connecting = (async () => {
     try {
+      HOP = cfg.hop ? parseHop(cfg.hop) : null;
       await Native.connect(cfg);
       online = true;
+      if (HOP) await checkHop(cfg);
       // 检查远端有没有 claude
       const probe = await Native.exec(loginCmd('', ['/bin/sh', '-c', `command -v ${q(cfg.claudePath || 'claude')} || echo @@NOCLAUDE`]));
       if (/@@NOCLAUDE/.test(probe.stdout)) {
@@ -168,6 +176,19 @@ async function connect(cfg) {
     }
   })();
   return connecting;
+}
+
+// 先单独试一下中转，失败时给出看得懂的原因（不然后面每一步都会莫名其妙地失败）
+async function checkHop(cfg) {
+  const r = await Native.exec(shScript('echo @@HOPOK'));
+  if (/@@HOPOK/.test(r.stdout)) return;
+  const err = (r.stderr || '').trim().split('\n').filter(Boolean).pop() || `ssh 退出码 ${r.code}`;
+  const why = /Host key verification failed|No .* host key is known/i.test(err) ? '电脑还不认识那台机器的主机指纹，请先在电脑终端里用这条 ssh 命令登录一次'
+    : /Permission denied/i.test(err) ? '那台机器拒绝了登录，请确认这条命令在电脑终端里不用输密码就能登录'
+    : /Connection refused|timed out|No route|Could not resolve/i.test(err) ? '电脑连不上那台机器，确认它已开机、端口没变'
+    : /not accessible|No such file/i.test(err) ? '电脑上找不到命令里的私钥或 known_hosts 文件'
+    : '';
+  throw new Error(`已登录 ${cfg.host}，但从它再连 ${hopLabel(HOP)} 失败${why ? '：' + why : ''}。\n（${err}）`);
 }
 
 let retryTimer = null;
@@ -209,7 +230,7 @@ $('#disconnect-btn').addEventListener('click', () => {
 });
 
 function paintConn() {
-  const label = ssh ? `${ssh.user}@${ssh.host}` : '远端';
+  const label = ssh ? `${ssh.user}@${ssh.host}${ssh.hop && HOP ? ' → ' + hopLabel(HOP) : ''}` : '远端';
   $('#conn-dot').classList.toggle('off', !online);
   $('#conn-text').textContent = online ? label : `${label} · 重连中…`;
   $('#chat-banner').hidden = online;
