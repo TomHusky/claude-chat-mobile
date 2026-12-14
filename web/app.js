@@ -342,15 +342,11 @@ function syncStatus() {
   lastStatus = text;
   try { Ui.setStatus(text); } catch {}
 }
-// 回到前台：后台期间连接可能已经悄悄断了（进程被冻结时察觉不到），探一下，不通就按断线处理
-document.addEventListener('visibilitychange', async () => {
+// 回到前台：只清掉当前会话的提醒。连接是否还在交给原生层的心跳判断——
+// 以前在这里限时 6 秒探测、超时就判断线，熄屏后网络恢复慢时会把好好的连接（和正在回复的 claude）一起断掉。
+document.addEventListener('visibilitychange', () => {
   if (document.hidden || !online || !ssh) return;
-  const alive = await Promise.race([
-    Native.exec('true').then(() => true, () => false),
-    new Promise((r) => setTimeout(() => r(false), 6000)),
-  ]);
-  if (!alive && online) Native.onDisconnect('连接已断开');
-  else if (cur?.sid) try { Ui?.clearNotify(cur.sid); } catch {}
+  if (cur?.sid) try { Ui?.clearNotify(cur.sid); } catch {}
 });
 
 function sessRow(s) {
