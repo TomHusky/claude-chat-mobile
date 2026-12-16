@@ -3,7 +3,7 @@
 
 // ------------------------------------------------------------------ 数据模型
 // turn = { user, parts: [{t:'think'|'tool'|'text', ...}], done, stopped, durMs, open, error, status, divider, el }
-let cur = null; // { sid, title, turns, busy, pending, omitted, ctxPct, queue }
+let cur = null; // { sid, title, turns, busy, pending, before, revision, ctxPct, queue }
 const newTurn = (user) => ({ user, parts: [], done: false, startedAt: Date.now() });
 
 function turnsFromHistory(items, busy) {
@@ -19,7 +19,7 @@ function turnsFromHistory(items, busy) {
     if (!t) { t = newTurn(null); turns.push(t); }
     if (it.type === 'assistant_text') t.parts.push({ t: 'text', text: it.text });
     else if (it.type === 'thinking') t.parts.push({ t: 'think', text: it.text, secs: it.secs });
-    else if (it.type === 'tool') t.parts.push({ t: 'tool', id: it.toolId, name: it.name, label: it.displayName, input: it.input || {}, result: it.result, err: it.isError, done: it.result !== undefined || it.permission === 'deny' });
+    else if (it.type === 'tool') t.parts.push({ t: 'tool', id: it.toolId, name: it.name, label: it.displayName, arg: it.arg, input: it.input || {}, result: it.result, err: it.isError, done: it.result !== undefined || it.permission === 'deny' });
     else if (it.type === 'turn_duration') t.durMs = it.durationMs;
   }
   for (const x of turns) x.done = true;
@@ -28,43 +28,152 @@ function turnsFromHistory(items, busy) {
   return turns;
 }
 
+function turnsForPage(page, busy) {
+  return turnsFromHistory(page.rows.flatMap(row => row.data), busy);
+}
+
+function showPage(chat, page, busy) {
+  chat.turns = turnsForPage(page, busy);
+  chat.before = page.before;
+  chat.revision = page.revision;
+  chat.truncated = page.truncated;
+  chat.anchor = null;
+  renderAll(true);
+}
+
 async function loadSession(sid, quiet) {
-  const keep = cur && cur.sid === sid ? cur : null;
-  cur = {
+  const previous = cur?.sid === sid ? cur : null;
+  const chat = {
     sid,
-    title: keep?.title || state?.sessions?.find((s) => s.id === sid)?.title || '',
-    turns: keep?.turns || [],
-    busy: !!keep?.busy,
-    pending: keep?.pending || null,
-    omitted: keep?.omitted || 0,
-    ctxPct: keep?.ctxPct,
-    queue: keep?.queue || [],
-    anchor: keep?.anchor || null,
+    title: previous?.title || state?.sessions?.find(s => s.id === sid)?.title || '',
+    turns: previous?.turns || [],
+    busy: !!previous?.busy,
+    pending: previous?.pending || null,
+    before: previous?.before || 0,
+    revision: previous?.revision,
+    truncated: previous?.truncated,
+    ctxPct: previous?.ctxPct,
+    queue: previous?.queue || [],
+    anchor: previous?.anchor || null,
+    checking: true,
   };
+  cur = chat;
   paintChatMeta();
-  if (!keep) $('#msgs').innerHTML = '<div class="empty">正在加载…</div>';
+  const current = reader;
+  const cwd = prefs.project;
+  const key = current?.key(cwd, sid);
+  const cached = key && readingCache.get(key);
+  if (previous) renderAll(true);
+  else if (cached) showPage(chat, cached, false);
+  else $('#msgs').innerHTML = '<div class="empty">正在加载…</div>';
+  if (!current) {
+    chat.checking = false;
+    if (!previous) $('#msgs').innerHTML = '<div class="empty">连接恢复后自动加载</div>';
+    return;
+  }
+
   try {
-    const p = procs.get(sid);
-    const snap = await Remote.history(prefs.project, sid);
-    if (!cur || cur.sid !== sid) return;
-    if (!snap && !p) { $('#msgs').innerHTML = '<div class="empty">这个会话不在当前项目里</div>'; return; }
-    // 正在回复的会话：已经画在页面上的这一轮比磁盘上的新，别用历史覆盖它
-    if (keep && p && p.busy) { renderAll(true); if (cur.pending) openAsk(cur.pending); return; }
-    cur.turns = turnsFromHistory(snap ? snap.items : [], !!(p && p.busy));
-    cur.busy = !!(p && p.busy);
-    cur.omitted = snap ? snap.omittedTurns : 0;
-    cur.pending = (p && p.pending) || null;
+    const page = await current.read(cwd, sid, cached);
+    if (cur !== chat || reader !== current || !chat.checking) return;
+    const proc = procs.get(sid);
+    // 读取期间新发出的消息由实时通道维护，不能被磁盘上的旧快照覆盖。
+    if (previous && proc?.busy) return;
+    if (page.missing) {
+      readingCache.remove(key);
+      if (!proc) {
+        chat.turns = [];
+        chat.before = 0;
+        chat.truncated = false;
+        $('#msgs').innerHTML = '<div class="empty">这个会话不在当前项目里</div>';
+      }
+      return;
+    }
+    readingCache.put(key, page);
+    chat.busy = !!proc?.busy;
+    chat.pending = proc?.pending || null;
+    if (!page.revision || chat.revision !== page.revision) showPage(chat, page, chat.busy);
     paintChatMeta();
-    renderAll(true);
-    if (cur.pending && $('#chat').classList.contains('on')) openAsk(cur.pending);
+    if (chat.pending && $('#chat').classList.contains('on')) openAsk(chat.pending);
     else if (sheetKind === 'ask') closeSheet();
   } catch (err) {
-    if (!quiet) $('#msgs').innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+    if (cur !== chat || reader !== current || !chat.checking) return;
+    if (chat.turns.length) toast('更新历史失败：' + err.message, true);
+    else if (!quiet || !previous) $('#msgs').innerHTML = '<div class="empty">' + esc(err.message) + '</div>';
+  } finally {
+    if (cur === chat) {
+      chat.checking = false;
+      updateOlder();
+    }
+  }
+}
+
+function updateOlder() {
+  const box = $('#msgs');
+  let button = box.querySelector('button.older');
+  if (!cur?.before) {
+    button?.remove();
+    if (cur?.truncated && !box.querySelector('.older')) {
+      box.insertAdjacentHTML('afterbegin', '<div class="older">此电脑仅提供最近 4 MB 的记录</div>');
+    }
+    return;
+  }
+  if (!button) {
+    button = document.createElement('button');
+    button.className = 'older';
+    button.type = 'button';
+    button.addEventListener('click', loadOlder);
+    box.prepend(button);
+  }
+  button.disabled = !!(cur.loadingOlder || cur.checking);
+  button.textContent = cur.loadingOlder ? '正在加载…' : '加载更早的对话';
+}
+
+async function loadOlder() {
+  const chat = cur;
+  const current = reader;
+  if (!chat?.before || !current || chat.checking || chat.loadingOlder) return;
+  chat.loadingOlder = true;
+  updateOlder();
+  try {
+    const key = chat.revision && current.key(prefs.project, chat.sid, chat);
+    const saved = key && readingCache.get(key);
+    const page = saved || await current.read(prefs.project, chat.sid, null, chat);
+    if (cur !== chat || reader !== current) return;
+    if (page.stale || page.missing) {
+      if (chat.busy) toast('会话正在更新，请在回复完成后加载');
+      else {
+        toast('会话已变更，正在刷新');
+        await loadSession(chat.sid, true);
+      }
+      return;
+    }
+    if (key && !saved) readingCache.put(key, page);
+    const earlier = turnsForPage(page, false);
+    const scroll = scroller();
+    const box = $('#msgs');
+    const position = scroll.scrollTop;
+    const height = box.offsetHeight;
+    const fragment = document.createDocumentFragment();
+    for (const turn of earlier) fragment.appendChild(turnElement(turn));
+    const button = box.querySelector('button.older');
+    if (button) button.after(fragment);
+    else box.prepend(fragment);
+    chat.turns.unshift(...earlier);
+    chat.before = page.before;
+    chat.truncated = page.truncated;
+    updateOlder();
+    fitTail();
+    scroll.scrollTop = position + box.offsetHeight - height;
+  } catch (err) {
+    if (cur === chat && reader === current) toast('加载更早的对话失败：' + err.message, true);
+  } finally {
+    chat.loadingOlder = false;
+    if (cur === chat) updateOlder();
   }
 }
 
 function openNew() {
-  cur = { sid: null, title: '新会话', turns: [], busy: false, pending: null, omitted: 0, queue: [] };
+  cur = { sid: null, title: '新会话', turns: [], busy: false, pending: null, before: 0, queue: [] };
   paintChatMeta();
   $('#msgs').innerHTML = `<div class="empty">在 ${esc(shortPath(prefs.project))} 里开始新会话</div>`;
 }
@@ -103,6 +212,7 @@ function finishTurn(stopped) {
 // 插件转来的会话事件（和电脑上聊天面板收到的是同一份）
 function onSessionEvent(sid, e) {
   if (!cur || cur.sid !== sid) return;
+  if (e.kind === 'user' || e.kind === 'result') cur.revision = null;
   let t;
   switch (e.kind) {
     case 'reload': // 电脑上还原 / 重载了历史
@@ -220,22 +330,24 @@ function flush() {
   fitTail();
   if (stick) scrollBottom();
 }
+function turnElement(t) {
+  const el = document.createElement('div');
+  el.style.display = 'contents';
+  el.innerHTML = turnHtml(t);
+  t.el = el;
+  return el;
+}
 function renderAll(toBottom) {
   if (!cur) return;
   const box = $('#msgs');
   box.innerHTML = '';
-  if (cur.omitted) box.insertAdjacentHTML('beforeend', `<div class="older">更早的 ${cur.omitted} 轮对话请在电脑上查看</div>`);
+  updateOlder();
   if (!cur.turns.length) box.insertAdjacentHTML('beforeend', '<div class="empty">还没有消息</div>');
-  for (const t of cur.turns) {
-    const el = document.createElement('div');
-    el.style.display = 'contents';
-    el.innerHTML = turnHtml(t);
-    t.el = el;
-    box.appendChild(el);
-  }
+  for (const t of cur.turns) box.appendChild(turnElement(t));
   box.insertAdjacentHTML('beforeend', '<div class="tail"></div>');
   fitTail();
   if (toBottom !== false) scrollBottom();
+  previousTop = scroller().scrollTop;
 }
 const scroller = () => $('#chat-scroll');
 const nearBottom = () => { const s = scroller(); return s.scrollHeight - s.scrollTop - s.clientHeight < 120; };
@@ -252,8 +364,11 @@ function fitTail() {
   const contentEnd = tail.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
   tail.style.height = Math.max(0, sc.clientHeight - (contentEnd - top) - 16 - 12) + 'px';
 }
+let previousTop = 0;
 scroller().addEventListener('scroll', () => {
   const s = scroller();
+  if (s.scrollTop < previousTop && s.scrollTop < 48 && $('#chat').classList.contains('on')) loadOlder();
+  previousTop = s.scrollTop;
   $('#jump').hidden = s.scrollHeight - s.scrollTop - s.clientHeight < 240;
 }, { passive: true });
 $('#jump').addEventListener('click', () => scroller().scrollTo({ top: scroller().scrollHeight, behavior: 'smooth' }));
@@ -300,24 +415,7 @@ function stepHtml(p) {
   const res = p.done && p.result && p.err ? `<pre>${esc(String(p.result).slice(0, 1500))}</pre>` : '';
   return `<div class="tool${p.err ? ' err' : ''}"><div class="tool-h"><b>${esc(toolTitle(p))}</b><span class="arg grow ellipsis">${esc(arg)}</span>${badge}</div>${res}</div>`;
 }
-const baseName = (p) => String(p).split(/[\\/]/).pop();
 const toolTitle = (p) => p.label || p.name;
-function toolArg(p) {
-  const i = p.input || {};
-  switch (p.name) {
-    case 'Bash': return i.description || i.command || '';
-    case 'Read': case 'Write': case 'Edit': case 'MultiEdit': return i.file_path ? baseName(i.file_path) : '';
-    case 'NotebookEdit': return i.notebook_path ? baseName(i.notebook_path) : '';
-    case 'Grep': case 'Glob': return i.pattern || '';
-    case 'WebFetch': return i.url || '';
-    case 'WebSearch': return i.query || '';
-    case 'Agent': case 'Task': return i.description || '';
-    case 'TodoWrite': return '更新待办';
-    case 'AskUserQuestion': return (i.questions && i.questions[0] && i.questions[0].question) || '';
-  }
-  const v = Object.values(i).find((x) => typeof x === 'string');
-  return v ? v.slice(0, 80) : '';
-}
 const fmtDur = (ms) => { const s = Math.max(1, Math.round(ms / 1000)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`; };
 
 // 只记录用户亲手点开 / 收起：重绘时带 open 属性的 <details> 也会触发 toggle 事件，不能算用户操作
@@ -481,6 +579,8 @@ $('#composer').addEventListener('submit', async (e) => {
   await sendText(text);
 });
 async function sendText(text) {
+  cur.checking = false;
+  cur.revision = null;
   const t = newTurn(text);
   t.localPending = true;
   cur.turns.push(t);

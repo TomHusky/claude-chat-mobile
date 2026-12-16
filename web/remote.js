@@ -177,6 +177,7 @@ ls -t "$dir"/*.jsonl 2>/dev/null | head -80 | while IFS= read -r f; do
   a=$(tail -c 200000 "$f" | grep -o '"role":"assistant",[^[]*"content":\\[{"type":"text","text":"[^"]*' | tail -1 | cut -c 1-800)
   printf '%s\\t%s\\t%s\\t%s\\t%s\\n' "$id" "$m" "$t" "$u" "$a"
 done`, cwd));
+    if (r.code) throw new Error('会话列表读取失败');
     const list = [];
     for (const line of r.stdout.split('\n')) {
       const [id, m, t, u, a] = line.split('\t');
@@ -203,10 +204,17 @@ if [ -z "$dir" ] || [ ! -f "$f" ]; then echo "@@NOFILE"; exit 0; fi
 size=$(wc -c < "$f" | tr -d ' ')
 [ "$size" -gt 4000000 ] && echo "@@TRUNCATED"
 tail -c 4000000 "$f"`, cwd, sessionId), 60000);
+    if (r.code) throw new Error('历史记录读取失败');
     if (r.stdout.startsWith('@@NOFILE')) return null;
     let text = r.stdout;
-    if (text.startsWith('@@TRUNCATED')) text = text.slice(text.indexOf('\n', text.indexOf('\n') + 1) + 1); // 丢掉标记行和被截断的半行
-    return slimHistory(parseTranscript(text));
+    const truncated = text.startsWith('@@TRUNCATED');
+    if (truncated) text = text.slice(text.indexOf('\n', text.indexOf('\n') + 1) + 1); // 丢掉标记行和被截断的半行
+    const records = [];
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue;
+      try { records.push(JSON.parse(line)); } catch { /* 跳过不完整的末行 */ }
+    }
+    return { groups: historyGroups(records), truncated };
   },
 };
 
@@ -215,80 +223,4 @@ function jsonStr(raw) {
   // grep 截出来的片段可能以半个转义符结尾，去掉后再按 JSON 字符串解析
   const s = raw.replace(/\\+$/, (m) => (m.length % 2 ? m.slice(1) : m));
   try { return JSON.parse('"' + s + '"'); } catch { return s; }
-}
-/** 回复预览用：去掉 Markdown 记号，压成一行。 */
-const plainText = (s) => String(s)
-  .replace(/```[\s\S]*?(```|$)/g, ' ')
-  .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-  .replace(/[*_`#>|]+/g, '')
-  .replace(/^\s*[-+]\s+/gm, '')
-  .replace(/\s+/g, ' ')
-  .trim();
-const NOISE = /^(<command-|<local-command|<bash-|<task-notification|Caveat:|\[Request interrupted)/;
-const isNoise = (s) => NOISE.test(String(s).trim());
-function cleanUserText(s) {
-  return String(s)
-    .replace(/<user-attached-context>[\s\S]*?<\/user-attached-context>/g, '')
-    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '')
-    .replace(/<ide_[a-z_]+>[\s\S]*?<\/ide_[a-z_]+>/g, '')
-    .trim();
-}
-function stringify(c) {
-  if (typeof c === 'string') return c;
-  if (Array.isArray(c)) return c.map((b) => (b.type === 'text' ? b.text : b.type === 'image' ? '[图片]' : '')).join('\n');
-  return c == null ? '' : JSON.stringify(c);
-}
-function parseTranscript(text) {
-  const items = [];
-  const toolIdx = new Map();
-  for (const line of text.split('\n')) {
-    if (!line.trim()) continue;
-    let o;
-    try { o = JSON.parse(line); } catch { continue; }
-    if (o.isSidechain) continue;
-    const c = o.message && o.message.content;
-    if (o.type === 'user') {
-      if (typeof c === 'string') {
-        if (o.isMeta || isNoise(c)) continue;
-        const t = cleanUserText(c);
-        if (t) items.push({ type: 'user', text: t });
-      } else if (Array.isArray(c)) {
-        let text = '';
-        let images = 0;
-        for (const b of c) {
-          if (b.type === 'tool_result') {
-            const i = toolIdx.get(b.tool_use_id);
-            if (i != null) { items[i].result = stringify(b.content); items[i].isError = !!b.is_error; }
-          } else if (b.type === 'text' && !o.isMeta && !isNoise(b.text)) {
-            const t = cleanUserText(b.text);
-            if (t) text += (text ? '\n' : '') + t;
-          } else if (b.type === 'image') images++;
-        }
-        if (text || images) items.push({ type: 'user', text, images: images ? new Array(images).fill('') : undefined });
-      }
-    } else if (o.type === 'assistant' && Array.isArray(c)) {
-      for (const b of c) {
-        if (b.type === 'text' && b.text && b.text.trim()) items.push({ type: 'assistant_text', text: b.text });
-        else if (b.type === 'thinking' && b.thinking) items.push({ type: 'thinking', text: b.thinking });
-        else if (b.type === 'tool_use') { toolIdx.set(b.id, items.length); items.push({ type: 'tool', toolId: b.id, name: b.name, input: b.input || {} }); }
-      }
-    } else if (o.type === 'system' && o.subtype === 'turn_duration') {
-      items.push({ type: 'turn_duration', durationMs: o.durationMs });
-    } else if (o.type === 'system' && o.subtype === 'compact_boundary') {
-      items.push({ type: 'compaction' });
-    }
-  }
-  return items;
-}
-/** 只保留最近 40 轮，长文本截断（手机上看不了那么多）。 */
-function slimHistory(items) {
-  const userIdx = [];
-  items.forEach((it, i) => { if (it.type === 'user') userIdx.push(i); });
-  const omittedTurns = Math.max(0, userIdx.length - 40);
-  const kept = items.slice(omittedTurns ? userIdx[omittedTurns] : 0);
-  for (const it of kept) {
-    if (it.type === 'tool' && it.result && it.result.length > 2000) it.result = it.result.slice(0, 2000) + '…';
-    if (it.type === 'thinking' && it.text.length > 4000) it.text = it.text.slice(0, 4000) + '…';
-  }
-  return { items: kept, omittedTurns };
 }

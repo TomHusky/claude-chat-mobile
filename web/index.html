@@ -92,7 +92,10 @@ pre{margin:0;font-family:var(--mono);font-size:12px;line-height:1.6;background:v
 .me{align-self:flex-end;max-width:80%;background:var(--bubble);color:var(--text);padding:9px 14px;border-radius:20px 20px 6px 20px;font-size:15px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
 .me.pending{opacity:.6}
 .divider{align-self:center;font-size:12px;color:var(--muted);padding:2px 10px;border-radius:10px;background:var(--surface)}
-.older{align-self:center;font-size:12px;color:var(--muted)}
+.older{align-self:center;font-size:13px;color:var(--muted)}
+button.older{min-height:40px;padding:8px 16px;color:var(--accent-text);background:none;border:0}
+button.older:disabled{color:var(--muted)}
+#chat-scroll{overflow-anchor:none}
 .turn{display:flex;flex-direction:column;gap:10px;min-width:0}
 .steps summary{list-style:none;display:flex;align-items:center;gap:6px;min-height:32px;padding:0 10px 0 8px;margin-left:-2px;border-radius:16px;font-size:13px;color:var(--muted);cursor:pointer;width:max-content;max-width:100%}
 .steps summary:active{background:var(--surface)}
@@ -306,7 +309,9 @@ pre{margin:0;font-family:var(--mono);font-size:12px;line-height:1.6;background:v
 
 </div>
 <script src="native.js"></script>
+<script src="transcript.js"></script>
 <script src="remote.js"></script>
+<script src="reader.js"></script>
 <script src="claude.js"></script>
 <script src="app.js"></script>
 <script src="chat.js"></script>

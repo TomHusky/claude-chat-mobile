@@ -151,7 +151,7 @@ async function connect(cfg) {
   connecting = (async () => {
     try {
       HOP = cfg.hop ? parseHop(cfg.hop) : null;
-      await Native.connect(cfg);
+      const { hostKey } = await Native.connect(cfg);
       online = true;
       if (HOP) await checkHop(cfg);
       // 检查远端有没有 claude
@@ -164,6 +164,8 @@ async function connect(cfg) {
       home = r.home;
       if (!prefs.project) prefs.project = projects[0]?.cwd || home;
       savePrefs();
+      reader = new SessionReader(cfg, hostKey);
+      sessionsCache = [];
       state = { host: cfg.host, project: prefs.project, model: prefs.model, permissionMode: prefs.permissionMode, sessions: [] };
       paintConn();
       await refreshSessions();
@@ -193,6 +195,7 @@ async function checkHop(cfg) {
 
 let retryTimer = null;
 Native.onDisconnect = (why) => {
+  reader = null;
   online = false;
   paintConn();
   for (const p of procs.values()) p.kill();
@@ -217,6 +220,9 @@ function logout() {
   for (const p of procs.values()) p.kill();
   procs.clear();
   Native.disconnect();
+  reader = null;
+  readingCache.clear();
+  sessionsCache = [];
   online = false;
   state = null;
   cur = null;
@@ -242,15 +248,31 @@ function paintConn() {
 const procs = new Map(); // sessionId → ClaudeProc（本 APP 在远端启动的 claude）
 const MAX_PROCS = 4;
 let sessionsCache = [];
+let reader = null;
+let listRequest = 0;
 
 async function refreshSessions() {
-  if (!online || !state) return;
-  try {
-    sessionsCache = await Remote.sessions(prefs.project);
-  } catch (err) {
-    toast('读取会话列表失败：' + err.message, true);
+  if (!online || !state || !reader) return;
+  const current = reader;
+  const cwd = prefs.project;
+  const request = ++listRequest;
+  const key = current.key(cwd, null);
+  const cached = readingCache.get(key);
+  if (cached && !sessionsCache.length) {
+    sessionsCache = cached.rows.map(row => row.data);
+    rebuildState();
   }
-  rebuildState();
+  try {
+    const page = await current.read(cwd, null, cached);
+    if (current !== reader || request !== listRequest || prefs.project !== cwd) return;
+    sessionsCache = page.rows.map(row => row.data);
+    readingCache.put(key, page);
+    rebuildState();
+  } catch (err) {
+    if (current !== reader || request !== listRequest) return;
+    toast('读取会话列表失败：' + err.message, true);
+    rebuildState();
+  }
 }
 function rebuildState() {
   if (!state) return;
@@ -417,11 +439,12 @@ async function switchProject(dir) {
   if (!cwd) return;
   if (cwd === '~' || cwd.startsWith('~/')) cwd = home + cwd.slice(1);
   const r = await Native.exec(shScript('cd "$1" 2>/dev/null && pwd || echo @@NODIR', cwd));
-  if (/@@NODIR/.test(r.stdout)) { toast('远端没有这个目录', true); return; }
+  if (r.code || /@@NODIR/.test(r.stdout)) { toast('远端没有这个目录', true); return; }
   prefs.project = r.stdout.trim().split('\n').pop();
   savePrefs();
   closeSheet();
   sessionsCache = [];
+  cur = null;
   rebuildState();
   await refreshSessions();
 }
@@ -438,10 +461,11 @@ function route() {
   const h = location.hash || '#home';
   const m = /^#chat\/(.+)$/.exec(h);
   if (m) {
+    const entering = !$('#chat').classList.contains('on');
     show('chat');
     const sid = decodeURIComponent(m[1]);
     if (sid === 'new') openNew();
-    else if (!cur || cur.sid !== sid) loadSession(sid);
+    else if (!cur || cur.sid !== sid || (entering && !cur.busy && !cur.pending)) loadSession(sid);
     else if (cur.pending) openAsk(cur.pending);
     return;
   }
