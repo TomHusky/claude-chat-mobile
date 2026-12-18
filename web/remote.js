@@ -4,7 +4,6 @@
 const q = (s) => "'" + String(s).replace(/'/g, "'\"'\"'") + "'";
 
 // 先加载远端的登录环境（PATH 里才有 claude），登录 shell 的输出不能混进命令的 stdout。
-// 与 ClaudeCopilot 插件远端模式用的是同一段。
 const LOGIN = `
 case "\${SHELL##*/}" in
   bash|zsh)
@@ -25,7 +24,7 @@ esac
 // ------------------------------------------------------------------ 中转（可选）
 // 有些机器只能从登录的这台电脑上访问（比如本机虚拟机的 127.0.0.1:52337）。配置了中转时，
 // 所有远端命令都改成「在这台电脑上用 ssh 再执行一次」，claude 和会话都在跳过去的那台机器上。
-// 私钥留在电脑上，手机不用保存。解析规则与 ClaudeCopilot 插件的「SSH 主机」设置一致。
+// 第二跳的私钥留在电脑上，手机不用保存。
 const HOP_HINT = '中转命令要写成 ssh [参数] user@host 的形式，例如 ssh -p 52337 -i ~/key luowenjie@127.0.0.1';
 // 能在本机执行命令的选项（ProxyCommand、LocalCommand 等）一律不接受
 const HOP_OPTIONS = new Map([
@@ -114,7 +113,7 @@ const hopLabel = (t) => { const i = t.options.indexOf('-p'); return i >= 0 ? `${
 let HOP = null; // 当前生效的中转（parseHop 的结果），连接前由 app.js 设置
 function viaHop(cmd) {
   if (!HOP) return cmd;
-  // 插件自己的这几项放在前面：ssh 以先出现的为准，粘贴的命令改不了它们。
+  // ssh 以先出现的选项为准，把固定参数放在前面，避免被粘贴的命令覆盖。
   // 参数全部加引号；-i、IdentityFile、UserKnownHostsFile 里的 ~ 由 ssh 自己展开。
   return 'ssh ' + ['-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=10',
     '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=2', ...HOP.options, HOP.destination, cmd]

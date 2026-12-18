@@ -209,22 +209,12 @@ function finishTurn(stopped) {
   mark(t);
 }
 
-// 插件转来的会话事件（和电脑上聊天面板收到的是同一份）
+// 当前 SSH 会话的 Claude CLI 事件
 function onSessionEvent(sid, e) {
   if (!cur || cur.sid !== sid) return;
-  if (e.kind === 'user' || e.kind === 'result') cur.revision = null;
+  if (e.kind === 'result') cur.revision = null;
   let t;
   switch (e.kind) {
-    case 'reload': // 电脑上还原 / 重载了历史
-      if (!cur.busy) loadSession(sid, true);
-      break;
-    case 'user': {
-      // 自己发的那条已经画上了，确认即可；电脑上发的才新开一轮
-      const mine = cur.turns.find((x) => x.localPending && x.user === e.text);
-      if (mine) { mine.localPending = false; mark(mine); }
-      else { cur.turns.push(newTurn(e.text)); renderAll(); }
-      break;
-    }
     case 'busy':
       cur.busy = e.busy;
       if (e.busy) mark(lastTurn());

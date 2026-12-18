@@ -1,6 +1,6 @@
 # ClaudeCopilot Mobile
 
-Claude Code 的手机端：用 SSH 登录运行 Claude Code 的电脑或服务器，直接在手机上使用远端的 claude——看会话、实时看回复、批准授权、回答提问、切换模型和权限模式。不依赖 VS Code，也不需要在远端装任何额外的东西，只要能 SSH 登录、装了 claude。
+手机端通过 SSH 登录运行 Claude Code 的电脑或服务器，可查看会话、实时看回复、批准授权、回答提问、切换模型和权限模式。远端只需能用 SSH 登录并安装好 Claude Code。
 
 ```
 claude-chat-mobile/
@@ -18,9 +18,10 @@ claude-chat-mobile/
 ## 工作方式
 
 - **连接**：填主机、端口、用户名、密码（或私钥）。手机需要能访问到这台机器，不在同一网络时用 VPN / Tailscale 等。主机指纹第一次连接时记下，之后指纹变了会拒绝连接并提示，确认是自己的机器重装后可以选择信任新指纹。
-- **中转（可选）**：要用的机器只能从这台电脑访问时（比如电脑上虚拟机的 `127.0.0.1:52337`），在连接页展开「经由这台电脑再连接」，粘贴在电脑终端里能免密登录的那条 ssh 命令（如 `ssh -p 52337 -i ~/key -o UserKnownHostsFile=~/known_hosts user@127.0.0.1`）。之后所有远端命令都由电脑再用 ssh 转一次，claude 和会话都在跳过去的机器上，私钥留在电脑上。解析规则与 ClaudeCopilot 插件的「SSH 主机」设置一致；`ProxyCommand` 等会在电脑上执行命令的选项不接受。
+- **旧版升级**　原来选择「跟随 VS Code」的用户会回到连接页。已保存的 SSH 凭据、跳板命令和 Claude 路径会保留。确认目标并连接成功后，下次启动会自动连接。原来使用 SSH 的用户无需重新设置。
+- **中转（可选）**　如果只能从这台电脑访问目标机器，在连接页展开「经由这台电脑再连接」，粘贴在电脑终端里能免密登录的 SSH 命令（如 `ssh -p 52337 -i ~/key -o UserKnownHostsFile=~/known_hosts user@127.0.0.1`）。Claude 路径要填目标机器上的路径，会话也从该机器读取。第二跳的私钥留在电脑上。手机端不接受 `ProxyCommand` 等会在电脑上执行命令的选项。
 - **运行 claude**：先加载远端的登录环境（读取 shell 配置里的 PATH），再在所选目录里启动 `claude --input-format stream-json --output-format stream-json --permission-prompt-tool stdio …`，和 Claude Agent SDK 用的是同一套协议。新会话用 `--session-id` 指定 id，继续旧会话用 `--resume`。
-- **项目与会话**：直接读远端的 `~/.claude/projects`（或 `$CLAUDE_CONFIG_DIR`）。项目列表取自 transcript 里记录的工作目录，会话标题按「自定义标题 > AI 标题 > 第一条提问」。和电脑上终端、VS Code 里用的是同一份会话记录，所以手机上能看到、也能接着它们聊。
+- **项目与会话**　直接读取目标机器上 Claude 配置目录中的 `projects/`，默认位置为 `~/.claude/projects`。项目列表取自会话记录里的工作目录，会话标题依次选用自定义标题、AI 标题和第一条提问。使用同一账户和配置目录时，手机可以继续终端里的会话。
 - **进程**：每个在手机上发过消息的会话各占一个远端 claude 进程，最多保留 4 个，多了按最久未用回收空闲的；断开连接时全部结束。
 - **断线**：SSH 断了会自动重连，并重新读取当前会话。
 

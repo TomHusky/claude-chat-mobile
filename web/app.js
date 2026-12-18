@@ -73,7 +73,7 @@ $('#theme-btn').addEventListener('click', () => {
 });
 applyTheme();
 
-// state：对话页 / 列表页共用的整体状态（与之前插件推来的结构一致）
+// 对话页和列表页共用的会话状态
 let state = null; // { host, project, model, permissionMode, sessions: [{id,title,updatedAt,status,waiting}] }
 let projects = [];
 let home = '';
@@ -81,11 +81,12 @@ let online = false;
 let connecting = null;
 
 // ------------------------------------------------------------------ 连接
-// 默认连接信息（与 ClaudeCopilot 插件的远端设置一致），只有密码需要自己填
+// 首次填写 SSH 连接时的默认值
 const DEFAULTS = { host: '192.168.2.188', port: 22, user: 'luowenjie', claudePath: '/Users/luowenjie/.local/bin/claude' };
 
 function fillForm() {
   const s = ssh || {};
+  $('#ssh-review').hidden = !s.needsReview;
   $('#f-host').value = s.host || DEFAULTS.host;
   $('#f-port').value = s.port || DEFAULTS.port;
   $('#f-user').value = s.user || DEFAULTS.user;
@@ -109,17 +110,19 @@ $('#connect-form').addEventListener('submit', async (e) => {
   const privateKey = $('#f-key').value.trim();
   if (!host) { errEl.textContent = '请填写主机地址'; return; }
   if (!user) { errEl.textContent = '请填写用户名'; return; }
-  const keepPass = ssh && ssh.host === host && ssh.user === user ? ssh.password : '';
+  const port = Number($('#f-port').value) || 22;
+  const sameHost = ssh && ssh.host === host && ssh.user === user && (ssh.port || 22) === port;
+  const keepPass = sameHost ? ssh.password : '';
   if (!password && !privateKey && !keepPass) { errEl.textContent = '请填写密码，或者使用私钥'; return; }
   const hop = $('#hop-box').hidden ? '' : $('#f-hop').value.trim();
   if (hop) { try { parseHop(hop); } catch (err) { errEl.textContent = err.message; return; } }
   const next = {
     host,
-    port: Number($('#f-port').value) || 22,
+    port,
     user,
     password: password || keepPass || '',
     privateKey,
-    passphrase: privateKey ? $('#f-pass').value : '',
+    passphrase: privateKey ? password || (sameHost && privateKey === ssh.privateKey ? ssh.passphrase : '') : '',
     claudePath: $('#f-claude').value.trim() || DEFAULTS.claudePath,
     hop,
   };
@@ -137,6 +140,7 @@ $('#connect-form').addEventListener('submit', async (e) => {
     }
     ssh = next;
     save('ccm.ssh', ssh);
+    paintConn();
     go('#home', true);
   } catch (err) {
     errEl.textContent = err.message;
@@ -156,13 +160,13 @@ async function connect(cfg) {
       if (HOP) await checkHop(cfg);
       // 检查远端有没有 claude
       const probe = await Native.exec(loginCmd('', ['/bin/sh', '-c', `command -v ${q(cfg.claudePath || 'claude')} || echo @@NOCLAUDE`]));
-      if (/@@NOCLAUDE/.test(probe.stdout)) {
+      if (probe.code || /@@NOCLAUDE/.test(probe.stdout)) {
         throw new Error(`已登录，但远端找不到 ${cfg.claudePath || 'claude'} 命令。请在远端安装 Claude Code，或在「claude 路径」里填完整路径`);
       }
       const r = await Remote.projects();
       projects = r.projects;
       home = r.home;
-      if (!prefs.project) prefs.project = projects[0]?.cwd || home;
+      if (!prefs.project || (HOP && projects.length === 1 && !projects.some(p => p.cwd === prefs.project))) prefs.project = projects[0]?.cwd || home;
       savePrefs();
       reader = new SessionReader(cfg, hostKey);
       sessionsCache = [];
@@ -195,6 +199,7 @@ async function checkHop(cfg) {
 
 let retryTimer = null;
 Native.onDisconnect = (why) => {
+  if (!state) return;
   reader = null;
   online = false;
   paintConn();
@@ -205,7 +210,7 @@ Native.onDisconnect = (why) => {
   if (why) toast('与远端的连接断开了，正在重连…', true);
 };
 async function reconnect() {
-  if (online || !ssh) return;
+  if (online || !ssh || ssh.needsReview) return;
   try {
     await connect(ssh);
     if (cur && cur.sid) loadSession(cur.sid, true);
@@ -488,10 +493,16 @@ function toast(msg, isErr) {
   toastTimer = setTimeout(() => { t.hidden = true; }, isErr ? 4500 : 2200);
 }
 
-// 启动：有保存的密码 / 私钥就自动连上
+// 旧共享模式会忽略跳板和 CLI 路径。保留 SSH 参数，确认连接成功后由新配置替换。
 async function boot() {
+  if (ssh && typeof ssh === 'object' && 'followCode' in ssh) {
+    if (ssh.followCode) ssh.needsReview = true;
+    delete ssh.followCode;
+    save('ccm.ssh', ssh);
+  }
+  save('ccm.prefs.code', null);
   fillForm();
-  if (ssh && (ssh.password || ssh.privateKey)) {
+  if (ssh && !ssh.needsReview && (ssh.password || ssh.privateKey)) {
     show('home');
     $('#home-body').innerHTML = '<div class="empty">正在连接…</div>';
     try {
