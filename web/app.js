@@ -29,7 +29,7 @@ const IC = {
 // 模型与权限模式：和 ClaudeCopilot 插件里的列表一致
 const MODELS = [
   { id: '', label: '默认模型', short: '默认模型', desc: '使用 CLI 默认模型' },
-  { id: 'fable', label: 'Claude Fable 5.1', short: 'Fable 5.1', desc: '最强 · 深度推理与长程任务', versions: [['fable', 'Fable 5.1', ''], ['claude-fable-5', 'Fable 5', '2026-06']] },
+  { id: 'claude-fable-5-2', label: 'Claude Fable 5.2', short: 'Fable 5.2', desc: '深度推理与长程任务', versions: [['claude-fable-5-2', 'Fable 5.2', ''], ['fable', 'Fable 默认', ''], ['claude-fable-5', 'Fable 5', '2026-06']] },
   { id: 'opus', label: 'Claude Opus 5.5', short: 'Opus 5.5', desc: '长程编码 · 企业级任务', versions: [['opus', 'Opus 5.5', ''], ['claude-opus-5', 'Opus 5', '2026-07'], ['claude-opus-4-8', 'Opus 4.8', '2026-05'], ['claude-opus-4-7', 'Opus 4.7', '2026-04'], ['claude-opus-4-6', 'Opus 4.6', '2026-02'], ['claude-opus-4-5', 'Opus 4.5', '2025-11']] },
   { id: 'sonnet', label: 'Claude Sonnet 5', short: 'Sonnet 5', desc: '均衡 · 日常编码', versions: [['sonnet', 'Sonnet 5', ''], ['claude-sonnet-4-6', 'Sonnet 4.6', '2026-02'], ['claude-sonnet-4-5', 'Sonnet 4.5', '2025-09']] },
   { id: 'haiku', label: 'Claude Haiku 4.5', short: 'Haiku 4.5', desc: '最快 · 轻量任务' },
