@@ -338,6 +338,7 @@ async function procFor(sid, isNew, firstText) {
 }
 function onProcEvent(p, e) {
   if (e.kind === 'exit') { if (procs.get(p.sessionId) === p) procs.delete(p.sessionId); touch(); return; }
+  if (procs.get(p.sessionId) !== p) return;
   alertInBackground(p, e);
   onSessionEvent(p.sessionId, e);
   if (e.kind === 'busy' || e.kind === 'permission_request' || e.kind === 'permission_resolved') touch();

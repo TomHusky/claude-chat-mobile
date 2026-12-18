@@ -569,6 +569,7 @@ $('#composer').addEventListener('submit', async (e) => {
   await sendText(text);
 });
 async function sendText(text) {
+  const chat = cur;
   cur.checking = false;
   cur.revision = null;
   const t = newTurn(text);
@@ -588,11 +589,12 @@ async function sendText(text) {
     const sid = cur.sid;
     if (!procs.has(sid)) { t.status = isNew ? '正在远端启动 claude' : '正在恢复会话'; mark(t); }
     const p = await procFor(sid, isNew, text);
-    if (!cur || cur.sid !== sid) return;
+    if (cur !== chat || !chat.busy || chat.anchor !== t || chat.sid !== sid) return;
     t.status = '';
     t.localPending = false;
     p.send(text);
   } catch (err) {
+    if (cur !== chat || chat.anchor !== t || !chat.busy) return;
     t.localPending = false;
     t.error = '没有发出去：' + err.message;
     t.done = true;
@@ -603,9 +605,13 @@ async function sendText(text) {
 }
 function flushQueue() {
   if (!cur || cur.busy || !cur.queue.length) return;
-  const next = cur.queue.shift();
-  paintComposer();
-  setTimeout(() => sendText(next), 300);
+  const chat = cur;
+  setTimeout(() => {
+    if (cur !== chat || chat.busy || !chat.queue.length || !online) return;
+    const next = chat.queue.shift();
+    paintComposer();
+    sendText(next);
+  }, 300);
 }
 
 // ------------------------------------------------------------------ 底部弹层
