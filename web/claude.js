@@ -1,5 +1,5 @@
 // 驱动远端 claude 进程：和 Claude Agent SDK 一样用 stream-json 控制协议跟 CLI 对话。
-// 把 CLI 的输出翻译成对话页认识的事件：busy / session / block_start / text_delta / text_snap /
+// 把 CLI 的输出翻译成对话页认识的事件：busy / session / block_start / text_update /
 // thinking_delta / tool_input / tool_result / permission_request / permission_resolved / result / error / status / exit
 'use strict';
 
@@ -14,7 +14,8 @@ class ClaudeProc {
     this.exited = false;
     this.stderr = '';
     this.msgId = null;
-    this.sawText = false;
+    this.textBlocks = []; // 等待 assistant 完整正文的流式文本块
+    this.currentText = null;
     this.asks = new Map(); // requestId → { input, suggestions }
     this.pending = null; // 最近一条还没答复的授权 / 提问（重新打开对话时补弹）
     this.lastUsed = Date.now();
@@ -95,6 +96,25 @@ class ClaudeProc {
     if (this.ch != null && !this.exited) Native.kill(this.ch);
   }
 
+  startText(initial) {
+    const block = { id: Symbol(), msgId: this.msgId, text: initial || '' };
+    this.textBlocks.push(block);
+    this.currentText = block;
+    this.emit({ kind: 'block_start', blockType: 'text', blockId: block.id, text: block.text });
+  }
+
+  // 同一条消息可分多次返回 assistant。按顺序逐块校对，不能因前一块收到过增量就跳过后一块。
+  reconcileText(msgId, text) {
+    const index = this.textBlocks.findIndex(b => !msgId || !b.msgId || b.msgId === msgId);
+    const block = index < 0 ? null : this.textBlocks.splice(index, 1)[0];
+    if (!block) {
+      if (text) this.emit({ kind: 'block_start', blockType: 'text', blockId: Symbol(), text });
+      return;
+    }
+    if (this.currentText === block) this.currentText = null;
+    if (block.text !== text) this.emit({ kind: 'text_update', blockId: block.id, text });
+  }
+
   onRaw(ev) {
     if (ev.type === 'stderr') { this.stderr = (this.stderr + ev.data + '\n').slice(-4000); return; }
     if (ev.type === 'exit') {
@@ -165,29 +185,30 @@ class ClaudeProc {
         const e = m.event || {};
         if (e.type === 'message_start') {
           this.msgId = e.message && e.message.id;
-          this.sawText = false;
+          this.currentText = null;
         } else if (e.type === 'content_block_start') {
           const t = e.content_block && e.content_block.type;
-          if (t === 'text' || t === 'thinking') this.emit({ kind: 'block_start', blockType: t });
+          if (t === 'text') this.startText(e.content_block.text);
+          else if (t === 'thinking') this.emit({ kind: 'block_start', blockType: t });
+        } else if (e.type === 'content_block_stop') {
+          this.currentText = null;
         } else if (e.type === 'content_block_delta') {
           const d = e.delta || {};
-          if (d.type === 'text_delta') { this.sawText = true; this.emit({ kind: 'text_delta', text: d.text }); }
-          else if (d.type === 'thinking_delta') this.emit({ kind: 'thinking_delta', text: d.thinking });
+          if (d.type === 'text_delta') {
+            if (!this.currentText) this.startText('');
+            const block = this.currentText;
+            block.text += d.text;
+            this.emit({ kind: 'text_update', blockId: block.id, text: block.text });
+          } else if (d.type === 'thinking_delta') this.emit({ kind: 'thinking_delta', text: d.thinking });
         }
         return;
       }
       case 'assistant': {
         if (m.parent_tool_use_id) return;
         const msg = m.message || {};
-        // 这条消息开始以后已经流式收到过文字，完整消息里的文字就不再重复补
-        const streamed = this.sawText;
         for (const b of msg.content || []) {
           if (b.type === 'tool_use') this.emit({ kind: 'tool_input', toolId: b.id, name: b.name, input: b.input || {} });
-          else if (b.type === 'text' && b.text && !streamed) {
-            // 没收到流式增量（比如错误提示）：整段补上
-            this.emit({ kind: 'block_start', blockType: 'text' });
-            this.emit({ kind: 'text_snap', text: b.text });
-          }
+          else if (b.type === 'text' && typeof b.text === 'string') this.reconcileText(msg.id, b.text);
         }
         return;
       }
@@ -201,6 +222,9 @@ class ClaudeProc {
         return;
       }
       case 'result':
+        this.textBlocks.length = 0;
+        this.currentText = null;
+        this.msgId = null;
         this.inflight = Math.max(0, this.inflight - 1);
         this.emit({ kind: 'result', isError: !!m.is_error, durationMs: m.duration_ms });
         if (!this.inflight) this.emit({ kind: 'busy', busy: false });

@@ -187,13 +187,6 @@ function lastTurn() {
   }
   return t;
 }
-function lastPart(t, type) {
-  const p = t.parts[t.parts.length - 1];
-  if (p && p.t === type) return p;
-  const np = type === 'text' ? { t: 'text', text: '' } : { t: 'think', text: '', startedAt: Date.now() };
-  t.parts.push(np);
-  return np;
-}
 function closeThinking(t) {
   for (const p of t.parts) if (p.t === 'think' && p.startedAt && p.secs == null) p.secs = Math.max(1, Math.round((Date.now() - p.startedAt) / 1000));
 }
@@ -227,19 +220,28 @@ function onSessionEvent(sid, e) {
       break;
     case 'block_start':
       t = lastTurn(); t.status = '';
-      if (e.blockType === 'text') t.parts.push({ t: 'text', text: '' });
+      if (e.blockType === 'text') t.parts.push({ t: 'text', blockId: e.blockId, text: e.text });
       else if (e.blockType === 'thinking') t.parts.push({ t: 'think', text: '', startedAt: Date.now() });
       mark(t);
       break;
-    case 'text_delta':
-      t = lastTurn(); lastPart(t, 'text').text += e.text; mark(t);
+    case 'text_update': {
+      t = lastTurn(); t.status = '';
+      // 完整正文可能在后续块开始后才到。按块更新，切回会话时也能补上此前的增量。
+      let part = t.parts[t.parts.length - 1];
+      if (part?.blockId !== e.blockId) part = t.parts.find(p => p.blockId === e.blockId);
+      if (part) part.text = e.text;
+      else t.parts.push({ t: 'text', blockId: e.blockId, text: e.text });
+      mark(t);
       break;
-    case 'text_snap':
-      t = lastTurn(); lastPart(t, 'text').text = e.text; mark(t);
+    }
+    case 'thinking_delta': {
+      t = lastTurn();
+      const part = t.parts[t.parts.length - 1];
+      if (part?.t === 'think') part.text += e.text;
+      else t.parts.push({ t: 'think', text: e.text, startedAt: Date.now() });
+      mark(t);
       break;
-    case 'thinking_delta':
-      t = lastTurn(); lastPart(t, 'think').text += e.text; mark(t);
-      break;
+    }
     case 'tool_input': {
       t = lastTurn();
       const p = t.parts.find((x) => x.t === 'tool' && x.id === e.toolId);
